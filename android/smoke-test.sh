@@ -43,11 +43,12 @@ echo "---- speed"; adb logcat -d -s Clockwise | grep fps= | tail -8
 adb logcat -d -s Clockwise AndroidRuntime DEBUG libc | tail -40
 # the solid layer (accessibility service) must start too
 adb shell am force-stop mod.clockwise
+adb shell am start -W -n mod.clockwise/.MainActivity
+sleep 5
 adb shell settings put secure enabled_accessibility_services mod.clockwise/mod.clockwise.SmoothService
 adb shell settings put secure accessibility_enabled 1
-sleep 5
-adb shell am start -W -n mod.clockwise/.MainActivity
-sleep 3
+sleep 15
+adb shell dumpsys accessibility | grep -iE "Bound services|Enabled services|Binding services|Crashed" || true
 python3 android/tap.py "Start"
 sleep 20
 adb logcat -d -s Clockwise | grep "layer=" 
