@@ -33,7 +33,7 @@ sleep 5
 adb shell uiautomator dump /sdcard/u.xml >/dev/null
 adb shell cat /sdcard/u.xml | grep -q "Bring a friend" && echo "settings menu opened" || { echo "settings menu did not open"; exit 1; }
 # how fast is it with everyone out?
-python3 android/tap.py "Bring a friend  ▸"
+python3 android/tap.py "Bring a friend"
 sleep 2
 for i in 1 2 3 4 5 6; do adb shell input swipe 540 1700 540 700 200; done
 python3 android/tap.py "Bring all friends"
