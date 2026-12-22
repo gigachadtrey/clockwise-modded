@@ -80,3 +80,7 @@ and a new Linux front-end on the shared engine. See **UPDATE-INSTRUCTIONS.md** f
 Every character has one of their own (`src/uniques.h`); there are two-, three- and four-pet games and the aimed ones
 (`src/gangs.h`); Kai's flight, Yottsu's helicopter, Trey's head hops and jumping at pets who hang off windows
 (`src/tricks.h`); Aaden telling Trey to work on jumpline, which gets him lasered across the screen (`src/gangs.h`); and towers that hang from the top bar or join it to the floor (`src/towers.h`). They happen on their own.
+
+## Android
+
+`android/` is the Android version: the same engine (`core.h`) with every pet in its own overlay window over your other apps, including on Samsung DeX (open the app on the monitor). Install `Clockwise-android.apk`, open it, allow "Display over other apps", press Start. Drag and throw with a finger, tap to poke, double tap to hop, press and hold (or right-click) for the menu; tap the notification to send everyone home. There are no windows to stand on, pets cannot carry your pointer off, and custom images are not supported. GitHub Actions builds it with `android/build-apk.sh` (plain SDK + NDK, no Gradle).

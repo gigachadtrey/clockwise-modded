@@ -8,3 +8,5 @@ AppDir/
 appimagetool*
 *.AppImage
 web-out/
+*.apk
+android-out/
