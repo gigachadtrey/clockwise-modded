@@ -513,7 +513,7 @@ static void show_menu(Pet *p, int x, int y)
     (void)x; (void)y;
     jbyteArray a = (*g_env)->NewByteArray(g_env, (jsize)(q - json));
     (*g_env)->SetByteArrayRegion(g_env, a, 0, (jsize)(q - json), (const jbyte *)json);
-    CALL(m_menu, a, p->who);
+    CALL(m_menu, a, p ? p->who : -1);
     (*g_env)->DeleteLocalRef(g_env, a);
 }
 static uint32_t *plat_load_image(const wchar_t *path, int *w, int *h) { (void)path; (void)w; (void)h; return NULL; }
@@ -612,17 +612,23 @@ JNI(void, boot)(JNIEnv *env, jclass cls, jint w, jint h, jfloat scale, jint slop
 }
 JNI(void, frame)(JNIEnv *env, jclass cls, jdouble now) { (void)cls; g_env = env; frame(now); }
 JNI(void, resize)(JNIEnv *env, jclass cls, jint w, jint h) { (void)cls; g_env = env; g_vw = w; g_vh = h; }
-JNI(void, down)(JNIEnv *env, jclass cls, jint who, jint x, jint y, jboolean dbl)
+JNI(jboolean, down)(JNIEnv *env, jclass cls, jint who, jint x, jint y, jboolean dbl)
 {
     (void)cls; g_env = env;
-    if (who < 0 || who >= WHO_COUNT) return;
+    if (who < 0 || who >= WHO_COUNT) return 0;
     g_px = x; g_py = y; g_pdown = 1; g_ex = x; g_ey = y; g_off = 0;
     Pet *p = &g_pets[who];
-    if (!p->alive || p->st == ST_BYE) return;
-    if (g_gun) { g_firing = 1; g_fire_t = 0; g_fire_who = who; fire(); return; }
-    if (dbl && on_ground(p) && !p->rb_on) { pet_hop(p); return; }
+    if (!p->alive || p->st == ST_BYE) return 0;
+    if (g_gun) { g_firing = 1; g_fire_t = 0; g_fire_who = who; fire(); return 0; }
+    if (dbl) {                                        /* double tap: his menu */
+        if (p->dragging) end_drag(p);
+        p->pressed = 0; g_pdown = 0; g_off = 1;
+        show_menu(p, 0, 0);
+        return 1;
+    }
     p->pressed = 1; p->down_x = x; p->down_y = y;
     if (p->rb_on && (p->st == ST_FALL || p->st == ST_RAGDOLL || p->st == ST_WHANG || p->st == ST_EDGE)) begin_drag(p);
+    return 0;
 }
 JNI(void, pointer)(JNIEnv *env, jclass cls, jint x, jint y, jboolean down)
 {
@@ -633,12 +639,18 @@ JNI(void, pointer)(JNIEnv *env, jclass cls, jint x, jint y, jboolean down)
 JNI(void, menu)(JNIEnv *env, jclass cls, jint who)     /* long press */
 {
     (void)cls; g_env = env;
-    if (who < 0 || who >= WHO_COUNT || !g_pets[who].alive) return;
+    if (who < 0) { g_env = env; show_menu(NULL, 0, 0); return; }     /* the app's settings button */
+    if (who >= WHO_COUNT || !g_pets[who].alive) return;
     Pet *p = &g_pets[who];
     if (p->dragging) end_drag(p);
     p->pressed = 0; g_pdown = 0; g_off = 1;
     stop_firing();
     if (p->st != ST_BYE) show_menu(p, 0, 0);
+}
+JNI(jstring, name)(JNIEnv *env, jclass cls, jint who)     /* NULL if he is not out */
+{
+    (void)cls; g_env = env;
+    return who >= 0 && who < WHO_COUNT && g_pets[who].alive ? jstr(CHARS[who].name) : NULL;
 }
 JNI(void, command)(JNIEnv *env, jclass cls, jint who, jint cmd)
 {

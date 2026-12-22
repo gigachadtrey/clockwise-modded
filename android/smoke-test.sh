@@ -3,11 +3,13 @@
 set -e
 SDK=$ANDROID_HOME; IMG="system-images;android-34;google_apis;x86_64"
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMG" emulator platform-tools >/dev/null
+export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$IMG" -d pixel_6 --force
 export PATH="$SDK/platform-tools:$PATH"
 "$SDK/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emu.log 2>&1 &
-adb wait-for-device
-timeout 600 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+timeout 300 adb wait-for-device || { cat emu.log; exit 1; }
+timeout 600 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { cat emu.log; exit 1; }
+sleep 20
 adb install Clockwise-android.apk
 adb shell appops set mod.clockwise SYSTEM_ALERT_WINDOW allow
 adb shell pm grant mod.clockwise android.permission.POST_NOTIFICATIONS
@@ -24,6 +26,15 @@ P=$(adb shell dumpsys window windows | grep -A30 "Window #.*mod.clockwise" | gre
 echo "pet at $P"
 adb shell input swipe $P 300 600 250
 sleep 20
+# the app's settings button must open the menu
+adb shell am start -W -n mod.clockwise/.MainActivity
+sleep 3
+adb shell uiautomator dump /sdcard/u.xml >/dev/null
+XY=$(adb shell cat /sdcard/u.xml | python3 -c 'import re,sys; m=re.search(r"text=\"Friends and settings\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",sys.stdin.read(),re.I); a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
+adb shell input tap $XY
+sleep 5
+adb shell uiautomator dump /sdcard/u.xml >/dev/null
+adb shell cat /sdcard/u.xml | grep -q "Bring a friend" && echo "settings menu opened" || { echo "settings menu did not open"; exit 1; }
 adb logcat -d -s Clockwise AndroidRuntime DEBUG libc | tail -40
 adb shell pidof mod.clockwise || { echo "the app is not running"; exit 1; }
 ! adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal|ANR in mod.clockwise"
