@@ -62,6 +62,7 @@ final class Overlay {
     private static Context ctx;
     private static WindowManager wm;
     private static float density;
+    private static float res = 1;       // screen pixels per engine pixel: the engine draws small and the GPU scales it up
     private static int offX, offY, vw, vh, slop;
     private static boolean paused, stopped;
     private static Activity host;       // set while the app's own screen is asking for a menu
@@ -81,10 +82,11 @@ final class Overlay {
         wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         density = ctx.getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        res = Math.max(1f, Math.min(2f, density));
         pool = new SoundPool.Builder().setMaxStreams(6)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build();
         size();
-        boot(vw, vh, density * 0.8f, slop, System.nanoTime() / 1e9);
+        boot((int) (vw / res), (int) (vh / res), density * 0.8f / res, (int) (slop / res), System.nanoTime() / 1e9);
         Log.i("Clockwise", "started " + vw + "x" + vh + " pets=" + pets.size());
         Choreographer.getInstance().postFrameCallback(tick);
     }
@@ -136,7 +138,7 @@ final class Overlay {
         }
     }
 
-    static void measure() { ui.postDelayed(() -> { if (!stopped) { size(); resize(vw, vh); } }, 200); }
+    static void measure() { ui.postDelayed(() -> { if (!stopped) { size(); resize((int) (vw / res), (int) (vh / res)); } }, 200); }
 
     private static WindowManager.LayoutParams params(int w, int h, boolean touch) {
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -157,37 +159,41 @@ final class Overlay {
         private float downX, downY;
         private long lastTap;
         private final boolean bubble;
+        private final float scale;
+        private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Runnable hold;
 
         Sprite(int who, boolean bubble) {
             super(ctx);
             this.who = who;
             this.bubble = bubble;
+            scale = bubble ? 1 : res;
             hold = () -> menu(who);
         }
 
         void place(int x, int y, int alpha) {
             if (bmp == null) return;
-            int px = x + offX, py = y + offY;
+            int px = Math.round(x * res) + offX, py = Math.round(y * res) + offY;
+            int bw = (int) Math.ceil(bmp.getWidth() * scale), bh = (int) Math.ceil(bmp.getHeight() * scale);
             float a = alpha / 255f;
             if (!shown) {
-                lp = params(bmp.getWidth(), bmp.getHeight(), true);
+                lp = params(bw, bh, true);
                 lp.x = px; lp.y = py; lp.alpha = a;
                 wm.addView(this, lp);
                 shown = true;
-            } else if (lp.x != px || lp.y != py || lp.width != bmp.getWidth() || lp.height != bmp.getHeight() || lp.alpha != a) {
-                lp.x = px; lp.y = py; lp.width = bmp.getWidth(); lp.height = bmp.getHeight(); lp.alpha = a;
+            } else if (lp.x != px || lp.y != py || lp.width != bw || lp.height != bh || lp.alpha != a) {
+                lp.x = px; lp.y = py; lp.width = bw; lp.height = bh; lp.alpha = a;
                 wm.updateViewLayout(this, lp);
             }
         }
 
         void remove() { removeCallbacks(hold); if (shown) { wm.removeViewImmediate(this); shown = false; } }
 
-        @Override protected void onDraw(Canvas c) { if (bmp != null) c.drawBitmap(bmp, 0, 0, null); }
+        @Override protected void onDraw(Canvas c) { if (bmp == null) return; c.scale(scale, scale); c.drawBitmap(bmp, 0, 0, smooth); }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (bubble) return true;
-            int x = (int) e.getRawX() - offX, y = (int) e.getRawY() - offY;
+            int x = (int) ((e.getRawX() - offX) / res), y = (int) ((e.getRawY() - offY) / res);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     if ((e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) { host = null; menu(who); return true; }
@@ -214,7 +220,7 @@ final class Overlay {
 
     private static Bitmap bitmap(int[] px, int w, int h, Bitmap old) {
         Bitmap b = old != null && old.getWidth() == w && old.getHeight() == h ? old : Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        b.copyPixelsFromBuffer(java.nio.ByteBuffer.allocateDirect(px.length * 4).order(java.nio.ByteOrder.nativeOrder()).asIntBuffer().put(px).rewind());
+        b.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(px));
         return b;
     }
 
@@ -263,7 +269,7 @@ final class Overlay {
         if (s == null) bubbles.put(id, s = new Sprite(id, true));
         s.bmp = b;
         s.invalidate();
-        return (w & 0xffff) | ((h & 0xffff) << 16);
+        return ((int) (w / res) & 0xffff) | (((int) (h / res) & 0xffff) << 16);
     }
 
     static void bubbleAt(int id, int x, int y, int alpha) { Sprite s = bubbles.get(id); if (s != null) s.place(x, y, alpha); }
@@ -293,8 +299,9 @@ final class Overlay {
 
         @Override protected void onDraw(Canvas c) {
             c.translate(offX, offY);
+            c.scale(res, res);
             if (blood != null) c.drawBitmap(blood, 0, 0, null);
-            float w = 2.5f * density;
+            float w = 2.5f * density / res;
             for (int i = 0; i < ropes.size(); i++) {
                 int id = ropes.keyAt(i);
                 int[] q = ropes.valueAt(i);
@@ -325,7 +332,8 @@ final class Overlay {
 
     static void blood(int[] px, int x, int y, int w, int h) {
         Fx f = fx();
-        if (f.blood == null || f.blood.getWidth() != vw || f.blood.getHeight() != vh) f.blood = Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888);
+        int bw = (int) (vw / res), bh = (int) (vh / res);
+        if (f.blood == null || f.blood.getWidth() != bw || f.blood.getHeight() != bh) f.blood = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Bitmap part = bitmap(px, w, h, null);
         Paint p = new Paint();
         p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC));

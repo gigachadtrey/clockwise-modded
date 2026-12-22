@@ -4041,7 +4041,10 @@ static void core_frame(int legacy, int refreshed)
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];
         if (!p->alive) continue;
-        present(p);
+#ifndef CW_DRAW_NOW
+#define CW_DRAW_NOW 1                                   /* a front-end may skip drawing on frames nobody will see */
+#endif
+        if (CW_DRAW_NOW) present(p);
         if (legacy) bubble_tick(p);
     }
 #ifdef CW_ROPE

@@ -13,7 +13,7 @@ rm -rf android-out && mkdir -p android-out/gen android-out/classes android-out/d
 for pair in arm64-v8a:aarch64-linux-android26 armeabi-v7a:armv7a-linux-androideabi26 x86_64:x86_64-linux-android26; do
     abi=${pair%:*}; t=${pair#*:}
     mkdir -p "android-out/lib/$abi"
-    "$TC/clang" --target="$t" -O2 -shared -fPIC -Wno-comment -Isrc android/main_android.c src/frames_data.c src/art_blobs.c src/puff.c \
+    "$TC/clang" --target="$t" -O3 -shared -fPIC -Wno-comment -Isrc android/main_android.c src/frames_data.c src/art_blobs.c src/puff.c \
         -lm -Wl,-z,max-page-size=16384 -s -o "android-out/lib/$abi/libclockwise.so"
 done
 

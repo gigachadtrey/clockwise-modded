@@ -20,6 +20,8 @@ typedef unsigned long Window;
 #define CW_CURSOR_GRAB 1
 #define CW_NO_CARRY 1
 #define CW_ROPE 1
+static int g_draw = 1;
+#define CW_DRAW_NOW g_draw
 #include "core.h"
 
 /* ------------------------------------------------------------------ calls into Java (Overlay.java) */
@@ -141,7 +143,7 @@ static int g_px = -100000, g_py = -100000, g_pdown, g_off;
 static int g_firing, g_fire_t, g_fire_who = -1;
 static int g_quit;
 
-typedef struct { uint32_t *bits; int w, h, x, y; int cx, cy, cw, ch; int bw, bh, bvis; } PetWin;   /* c*: the visible part */
+typedef struct { uint32_t *bits; int w, h, x, y; int cx, cy, cw, ch; int bw, bh, bvis; uint32_t *crop; int crop_cap; } PetWin;   /* c*: the visible part */
 #define PW(p) ((PetWin *)(p)->pdat)
 
 static void plat_present(Pet *p, const uint32_t *bits, int W, int H, int x, int y, int alpha)
@@ -156,8 +158,16 @@ static void plat_present(Pet *p, const uint32_t *bits, int W, int H, int x, int 
     for (int j = 0; j < H; j++) for (int i = 0; i < W; i++)
         if ((bits[(size_t)j * W + i] >> 24) > 8) { if (i < x0) x0 = i; if (i >= x1) x1 = i + 1; if (j < y0) y0 = j; y1 = j + 1; }
     if (x1 <= x0) { x0 = 0; y0 = 0; x1 = 1; y1 = 1; }
-    w->cx = x0; w->cy = y0; w->cw = x1 - x0; w->ch = y1 - y0;
-    jintArray a = to_jints(bits + (size_t)y0 * W + x0, W, w->cw, w->ch);
+    /* windows are expensive to resize: keep a size in steps of 32 and only shrink when it is far too big */
+    int nw = (x1 - x0 + 31) & ~31, nh = (y1 - y0 + 31) & ~31;
+    if (nw < w->cw && nw > w->cw - 96) nw = w->cw;
+    if (nh < w->ch && nh > w->ch - 96) nh = w->ch;
+    w->cx = x0; w->cy = y0; w->cw = nw; w->ch = nh;
+    if (nw * nh > w->crop_cap) { w->crop_cap = nw * nh; w->crop = (uint32_t *)realloc(w->crop, (size_t)w->crop_cap * 4); }
+    if (!w->crop) { w->crop_cap = 0; return; }
+    memset(w->crop, 0, (size_t)nw * nh * 4);
+    for (int j = 0; j < nh && y0 + j < H; j++) memcpy(w->crop + (size_t)j * nw, bits + (size_t)(y0 + j) * W + x0, (size_t)(x0 + nw > W ? W - x0 : nw) * 4);
+    jintArray a = to_jints(w->crop, nw, nw, nh);
     if (a) { CALL(m_present, p->who, a, w->cw, w->ch, x + x0, y + y0, alpha); (*g_env)->DeleteLocalRef(g_env, a); }
 }
 static void plat_move(Pet *p, int x, int y)
@@ -213,7 +223,7 @@ static void plat_pet_destroy(Pet *p)
     if (!w) return;
     if (g_fire_who == p->who) { g_firing = 0; g_fire_who = -1; }
     CALL(m_gone, p->who);
-    free(w->bits); free(w); p->pdat = NULL;
+    free(w->bits); free(w->crop); free(w); p->pdat = NULL;
 }
 static void plat_quit(void) { if (!g_quit) { g_quit = 1; CALL(m_quit); } }
 static void plat_pet_monitor(Pet *p)
@@ -574,6 +584,9 @@ static void frame(double now)
         int legacy = 0, refreshed = 0;
         if (g_acc_tick >= TICK_MS) { g_acc_tick -= TICK_MS; legacy = 1; }
         if (legacy) { refreshed = (++g_tick % 2) == 0; if (refreshed) refresh_plats(); }
+        /* draw only the newest step (catching up must not cost more drawing), and at half rate when it is crowded */
+        static unsigned drawn;
+        g_draw = si == nst && (alive_count() <= 4 || (++drawn & 1));
         core_frame(legacy, refreshed);
         if (legacy) {
             gore_tick(refreshed);
