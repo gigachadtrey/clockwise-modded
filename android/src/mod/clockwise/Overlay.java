@@ -67,8 +67,11 @@ final class Overlay {
     private static boolean paused, stopped;
     private static Activity host;       // set while the app's own screen is asking for a menu
     private static final Handler ui = new Handler(Looper.getMainLooper());
-    private static final SparseArray<Sprite> pets = new SparseArray<>(), bubbles = new SparseArray<>();
-    private static Fx fx;
+    private static final SparseArray<Item> pets = new SparseArray<>(), bubbles = new SparseArray<>();
+    private static final SparseArray<Touch> touches = new SparseArray<>();
+    private static Layer layer;
+    private static WindowManager layerWm;
+    private static boolean dirty;
     private static SoundPool pool;
     private static final SparseIntArray sounds = new SparseIntArray();
 
@@ -86,6 +89,7 @@ final class Overlay {
         pool = new SoundPool.Builder().setMaxStreams(6)
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build();
         size();
+        addLayer(s, d);
         boot((int) (vw / res), (int) (vh / res), density * 0.8f / res, (int) (slop / res), System.nanoTime() / 1e9);
         Log.i("Clockwise", "started " + vw + "x" + vh + " pets=" + pets.size());
         Choreographer.getInstance().postFrameCallback(tick);
@@ -98,6 +102,8 @@ final class Overlay {
             if (stopped || paused) return;
             long a = System.nanoTime();
             frame(a / 1e9);
+            follow();
+            if (dirty) { dirty = false; layer.invalidate(); }
             long b = System.nanoTime(), took = b - a;
             work += took; worst = Math.max(worst, took); n++; k++;
             if (since == 0) since = a;
@@ -118,9 +124,28 @@ final class Overlay {
 
     static void stop() {
         stopped = true;
-        for (int i = 0; i < pets.size(); i++) pets.valueAt(i).remove();
-        for (int i = 0; i < bubbles.size(); i++) bubbles.valueAt(i).remove();
-        if (fx != null) fx.remove();
+        for (int i = 0; i < touches.size(); i++) touches.valueAt(i).remove();
+        if (layer != null) { layerWm.removeViewImmediate(layer); layer = null; }
+    }
+
+    /* With the optional accessibility service the layer is a trusted one and can be solid. Without it, Android 12+ blocks
+       every touch underneath a see-through overlay that is more than 80% opaque. */
+    private static void addLayer(PetService s, Display d) {
+        SmoothService solid = SmoothService.instance;
+        Context c = ctx;
+        int type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+        if (solid != null) {
+            type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
+            Context dc = solid.createDisplayContext(d);
+            c = Build.VERSION.SDK_INT >= 31 ? dc.createWindowContext(type, null) : dc;
+        }
+        layerWm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
+        layer = new Layer(c);
+        WindowManager.LayoutParams lp = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false);
+        lp.type = type;
+        if (solid == null) lp.alpha = 0.8f;
+        layerWm.addView(layer, lp);
+        Log.i("Clockwise", solid != null ? "layer=accessibility (solid)" : "layer=overlay (80%)");
     }
 
     /* ---------- the screen: the part between the status bar and the navigation bar ---------- */
@@ -150,57 +175,102 @@ final class Overlay {
         return p;
     }
 
-    /* ---------- one little window: a pet or a speech bubble ---------- */
-    private static final class Sprite extends View {
-        final int who;
+    /* ---------- drawing: everything goes on ONE see-through layer (dozens of moving windows are far too slow) ---------- */
+    private static final class Item {
         Bitmap bmp;
-        WindowManager.LayoutParams lp;
+        int x, y, alpha;          // engine pixels
         boolean shown;
+    }
+
+    private static final class Layer extends View {
+        final SparseArray<int[]> ropes = new SparseArray<>();
+        Bitmap blood;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), pic = new Paint(Paint.FILTER_BITMAP_FLAG);
+        Layer(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            c.translate(offX, offY);
+            c.save();
+            c.scale(res, res);
+            if (blood != null) c.drawBitmap(blood, 0, 0, null);
+            float w = 2.5f * density / res;
+            for (int i = 0; i < ropes.size(); i++) {
+                int id = ropes.keyAt(i);
+                int[] q = ropes.valueAt(i);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                if (id >= 1002) {
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xff968470);
+                    for (int k = 0; k + 1 < q.length; k += 2) c.drawRect(q[k] - w / 2, q[k + 1] - w / 2, q[k] + w / 2, q[k + 1] + w / 2, p);
+                } else if (id >= 1000) {
+                    p.setColor(0xffff1414); p.setStrokeWidth(w * 2); c.drawLine(q[0], q[1], q[2], q[3], p);
+                    p.setColor(0xffffe0d6); p.setStrokeWidth(w * 0.7f); c.drawLine(q[0], q[1], q[2], q[3], p);
+                } else {
+                    p.setColor(0xffc79a52); p.setStrokeWidth(w);
+                    for (int k = 0; k + 3 < q.length; k += 2) c.drawLine(q[k], q[k + 1], q[k + 2], q[k + 3], p);
+                }
+            }
+            for (int i = 0; i < pets.size(); i++) {
+                Item s = pets.valueAt(i);
+                if (!s.shown) continue;
+                pic.setAlpha(s.alpha);
+                c.drawBitmap(s.bmp, s.x, s.y, pic);
+            }
+            c.restore();
+            for (int i = 0; i < bubbles.size(); i++) {      // bubbles are drawn at full resolution so the text stays sharp
+                Item s = bubbles.valueAt(i);
+                if (!s.shown) continue;
+                pic.setAlpha(s.alpha);
+                c.drawBitmap(s.bmp, s.x * res, s.y * res, pic);
+            }
+        }
+    }
+
+    /* ---------- touch: an empty window over each pet. It draws nothing and is moved only now and then ---------- */
+    private static final class Touch extends View {
+        final int who;
+        WindowManager.LayoutParams lp;
+        boolean shown, held;
+        long movedAt;
         private float downX, downY;
         private long lastTap;
-        private final boolean bubble;
-        private final float scale;
-        private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Runnable hold;
 
-        Sprite(int who, boolean bubble) {
+        Touch(int who) {
             super(ctx);
             this.who = who;
-            this.bubble = bubble;
-            scale = bubble ? 1 : res;
             hold = () -> menu(who);
         }
 
-        void place(int x, int y, int alpha) {
-            if (bmp == null) return;
-            int px = Math.round(x * res) + offX, py = Math.round(y * res) + offY;
-            int bw = (int) Math.ceil(bmp.getWidth() * scale), bh = (int) Math.ceil(bmp.getHeight() * scale);
-            float a = alpha / 255f;
+        void follow(Item s) {
+            long now = System.currentTimeMillis();
+            int w = (int) (s.bmp.getWidth() * res), h = (int) (s.bmp.getHeight() * res);
+            int x = (int) (s.x * res) + offX, y = (int) (s.y * res) + offY;
             if (!shown) {
-                lp = params(bw, bh, true);
-                lp.x = px; lp.y = py; lp.alpha = a;
+                lp = params(w, h, true);
+                lp.x = x; lp.y = y;
                 wm.addView(this, lp);
                 shown = true;
-            } else if (lp.x != px || lp.y != py || lp.width != bw || lp.height != bh || lp.alpha != a) {
-                lp.x = px; lp.y = py; lp.width = bw; lp.height = bh; lp.alpha = a;
+                movedAt = now;
+            } else if (!held && now - movedAt > 150 && (Math.abs(lp.x - x) > 24 || Math.abs(lp.y - y) > 24 || lp.width != w || lp.height != h)) {
+                lp.x = x; lp.y = y; lp.width = w; lp.height = h;
                 wm.updateViewLayout(this, lp);
+                movedAt = now;
             }
         }
 
         void remove() { removeCallbacks(hold); if (shown) { wm.removeViewImmediate(this); shown = false; } }
 
-        @Override protected void onDraw(Canvas c) { if (bmp == null) return; c.scale(scale, scale); c.drawBitmap(bmp, 0, 0, smooth); }
-
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (bubble) return true;
             int x = (int) ((e.getRawX() - offX) / res), y = (int) ((e.getRawY() - offY) / res);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if ((e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) { host = null; menu(who); return true; }
                     host = null;
+                    if ((e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) { menu(who); return true; }
                     boolean dbl = e.getEventTime() - lastTap < 350;
                     lastTap = dbl ? 0 : e.getEventTime();
                     downX = e.getRawX(); downY = e.getRawY();
+                    held = true;
                     if (down(who, x, y, dbl)) { removeCallbacks(hold); break; }
                     postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                     break;
@@ -209,6 +279,7 @@ final class Overlay {
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    held = false;
                     removeCallbacks(hold);
                     pointer(x, y, false);
                     break;
@@ -224,22 +295,37 @@ final class Overlay {
         return b;
     }
 
+    private static void changed() { dirty = true; }
+
     /* ---------- called by the engine ---------- */
     static void present(int id, int[] px, int w, int h, int x, int y, int alpha) {
-        Sprite s = pets.get(id);
-        if (s == null) pets.put(id, s = new Sprite(id, false));
+        Item s = pets.get(id);
+        if (s == null) pets.put(id, s = new Item());
         s.bmp = bitmap(px, w, h, s.bmp);
-        s.place(x, y, alpha);
-        s.invalidate();
+        s.x = x; s.y = y; s.alpha = alpha; s.shown = true;
+        changed();
     }
 
-    static void move(int id, int x, int y, int alpha) { Sprite s = pets.get(id); if (s != null) s.place(x, y, alpha); }
+    static void move(int id, int x, int y, int alpha) {
+        Item s = pets.get(id);
+        if (s != null) { s.x = x; s.y = y; s.alpha = alpha; changed(); }
+    }
+
+    private static void follow() {
+        for (int i = 0; i < pets.size(); i++) {
+            int id = pets.keyAt(i);
+            Touch t = touches.get(id);
+            if (t == null) touches.put(id, t = new Touch(id));
+            t.follow(pets.valueAt(i));
+        }
+    }
 
     static void petGone(int id) {
-        Sprite s = pets.get(id);
-        if (s != null) { s.remove(); pets.remove(id); pointer(-100000, -100000, false); }
-        bubbleHide(id);
+        Touch t = touches.get(id);
+        if (t != null) { if (t.held) pointer(-100000, -100000, false); t.remove(); touches.remove(id); }
+        pets.remove(id);
         bubbles.remove(id);
+        changed();
     }
 
     static int bubble(int id, String text) {
@@ -265,83 +351,37 @@ final class Overlay {
         c.drawPath(t, p);
         c.translate(pad + 2, pad + 2);
         l.draw(c);
-        Sprite s = bubbles.get(id);
-        if (s == null) bubbles.put(id, s = new Sprite(id, true));
+        Item s = bubbles.get(id);
+        if (s == null) bubbles.put(id, s = new Item());
         s.bmp = b;
-        s.invalidate();
+        s.shown = false;
         return ((int) (w / res) & 0xffff) | (((int) (h / res) & 0xffff) << 16);
     }
 
-    static void bubbleAt(int id, int x, int y, int alpha) { Sprite s = bubbles.get(id); if (s != null) s.place(x, y, alpha); }
-
-    static void bubbleHide(int id) { Sprite s = bubbles.get(id); if (s != null) s.remove(); }
-
-    /* ---------- ropes, lasers, dust and blood: one see-through layer, there only while there is something on it ---------- */
-    private static final class Fx extends View {
-        final SparseArray<int[]> ropes = new SparseArray<>();
-        Bitmap blood;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean shown;
-        Fx() { super(ctx); }
-
-        void changed() {
-            boolean want = blood != null || ropes.size() > 0;
-            if (want && !shown) {
-                WindowManager.LayoutParams lp = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false);
-                lp.alpha = 0.8f;      // Android 12+ blocks touches under a more solid see-through overlay
-                wm.addView(this, lp);
-                shown = true;
-            } else if (!want) remove();
-            invalidate();
-        }
-
-        void remove() { if (shown) { wm.removeViewImmediate(this); shown = false; } }
-
-        @Override protected void onDraw(Canvas c) {
-            c.translate(offX, offY);
-            c.scale(res, res);
-            if (blood != null) c.drawBitmap(blood, 0, 0, null);
-            float w = 2.5f * density / res;
-            for (int i = 0; i < ropes.size(); i++) {
-                int id = ropes.keyAt(i);
-                int[] q = ropes.valueAt(i);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeCap(Paint.Cap.ROUND);
-                if (id >= 1002) {
-                    p.setStyle(Paint.Style.FILL); p.setColor(0xff968470);
-                    for (int k = 0; k + 1 < q.length; k += 2) c.drawRect(q[k] - w / 2, q[k + 1] - w / 2, q[k] + w / 2, q[k + 1] + w / 2, p);
-                } else if (id >= 1000) {
-                    p.setColor(0xffff1414); p.setStrokeWidth(w * 2); c.drawLine(q[0], q[1], q[2], q[3], p);
-                    p.setColor(0xffffe0d6); p.setStrokeWidth(w * 0.7f); c.drawLine(q[0], q[1], q[2], q[3], p);
-                } else {
-                    p.setColor(0xffc79a52); p.setStrokeWidth(w);
-                    for (int k = 0; k + 3 < q.length; k += 2) c.drawLine(q[k], q[k + 1], q[k + 2], q[k + 3], p);
-                }
-            }
-        }
+    static void bubbleAt(int id, int x, int y, int alpha) {
+        Item s = bubbles.get(id);
+        if (s != null) { s.x = x; s.y = y; s.alpha = alpha; s.shown = true; changed(); }
     }
 
-    private static Fx fx() { if (fx == null) fx = new Fx(); return fx; }
+    static void bubbleHide(int id) { Item s = bubbles.get(id); if (s != null) { s.shown = false; changed(); } }
 
     static void rope(int id, int[] xy) {
-        Fx f = fx();
-        if (xy == null) { if (f.ropes.get(id) == null) return; f.ropes.remove(id); }
-        else f.ropes.put(id, xy);
-        f.changed();
+        if (xy == null) { if (layer.ropes.get(id) == null) return; layer.ropes.remove(id); }
+        else layer.ropes.put(id, xy);
+        changed();
     }
 
     static void blood(int[] px, int x, int y, int w, int h) {
-        Fx f = fx();
         int bw = (int) (vw / res), bh = (int) (vh / res);
-        if (f.blood == null || f.blood.getWidth() != bw || f.blood.getHeight() != bh) f.blood = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        if (layer.blood == null || layer.blood.getWidth() != bw || layer.blood.getHeight() != bh) layer.blood = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Bitmap part = bitmap(px, w, h, null);
         Paint p = new Paint();
         p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC));
-        new Canvas(f.blood).drawBitmap(part, null, new Rect(x, y, x + w, y + h), p);
-        f.changed();
+        new Canvas(layer.blood).drawBitmap(part, null, new Rect(x, y, x + w, y + h), p);
+        changed();
     }
 
-    static void bloodClear() { if (fx != null && fx.blood != null) { fx.blood = null; fx.changed(); } }
+    static void bloodClear() { if (layer != null && layer.blood != null) { layer.blood = null; changed(); } }
 
     /* ---------- settings and sounds ---------- */
     static void store(byte[] b) {

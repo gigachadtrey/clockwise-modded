@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smooth">Draws Clockwise pets fully solid. It does not read your screen or what you type.</string>
+</resources>

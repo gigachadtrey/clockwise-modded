@@ -41,6 +41,17 @@ adb shell input keyevent HOME
 sleep 60
 echo "---- speed"; adb logcat -d -s Clockwise | grep fps= | tail -8
 adb logcat -d -s Clockwise AndroidRuntime DEBUG libc | tail -40
+# the solid layer (accessibility service) must start too
+adb shell am force-stop mod.clockwise
+adb shell settings put secure enabled_accessibility_services mod.clockwise/mod.clockwise.SmoothService
+adb shell settings put secure accessibility_enabled 1
+sleep 5
+adb shell am start -W -n mod.clockwise/.MainActivity
+sleep 3
+python3 android/tap.py "Start"
+sleep 20
+adb logcat -d -s Clockwise | grep "layer=" 
+adb logcat -d -s Clockwise | grep -q "layer=accessibility"
 adb shell pidof mod.clockwise || { echo "the app is not running"; exit 1; }
 ! adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal|ANR in mod.clockwise"
 adb logcat -d -s Clockwise | grep -q "started"

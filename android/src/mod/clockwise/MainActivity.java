@@ -42,6 +42,15 @@ public class MainActivity extends Activity {
         each.setText("Pick a pet (actions, accessories)");
         each.setOnClickListener(v -> { if (ready()) Overlay.pets(this); });
         box.addView(each);
+        TextView note = new TextView(this);
+        note.setText("\nPets are a little see-through. To make them solid, turn on \"Clockwise solid pets\" in "
+                + "Accessibility settings, then send everyone home and press Start. It does not read your screen. "
+                + "If Android says the setting is restricted: App info, the three dots, Allow restricted settings.");
+        box.addView(note);
+        Button solid = new Button(this);
+        solid.setText("Accessibility settings");
+        solid.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        box.addView(solid);
         Button stop = new Button(this);
         stop.setText("Send everyone home");
         stop.setOnClickListener(v -> stopService(new Intent(this, PetService.class)));
