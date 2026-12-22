@@ -231,7 +231,16 @@ final class Overlay {
                 Item s = bubbles.valueAt(i);
                 if (!s.shown) continue;
                 pic.setAlpha(s.alpha);
-                c.drawBitmap(s.bmp, s.x * res, s.y * res, pic);
+                // glued to the top of its pet, so the two can never drift apart or move at different times
+                Item pet = pets.get(bubbles.keyAt(i));
+                float bx = s.x * res, by = s.y * res;
+                if (pet != null && pet.shown) {
+                    bx = (pet.x + pet.bmp.getWidth() / 2f) * res - s.bmp.getWidth() / 2f;
+                    by = pet.y * res - s.bmp.getHeight();
+                    bx = Math.max(0, Math.min(bx, vw - s.bmp.getWidth()));
+                    by = Math.max(0, by);
+                }
+                c.drawBitmap(s.bmp, bx, by, pic);
             }
             drawNs += System.nanoTime() - began;
             if (showSpeed) {

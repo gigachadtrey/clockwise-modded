@@ -162,6 +162,7 @@ static void plat_present(Pet *p, const uint32_t *bits, int W, int H, int x, int 
     int nw = (x1 - x0 + 31) & ~31, nh = (y1 - y0 + 31) & ~31;
     if (nw < w->cw && nw > w->cw - 96) nw = w->cw;
     if (nh < w->ch && nh > w->ch - 96) nh = w->ch;
+    x0 -= (nw - (x1 - x0)) / 2; if (x0 < 0) x0 = 0;
     w->cx = x0; w->cy = y0; w->cw = nw; w->ch = nh;
     if (nw * nh > w->crop_cap) { w->crop_cap = nw * nh; w->crop = (uint32_t *)realloc(w->crop, (size_t)w->crop_cap * 4); }
     if (!w->crop) { w->crop_cap = 0; return; }
