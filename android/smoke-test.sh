@@ -1,6 +1,7 @@
 #!/bin/sh
 # CI only: install the APK on a throwaway emulator, let the pets out, poke one, and fail if the app died.
 set -e
+trap 'rc=$?; [ $rc = 0 ] || { echo "---- why"; adb logcat -d | grep -E "mod.clockwise|AndroidRuntime|Clockwise|DEBUG   |ActivityTaskManager" | tail -60; }; exit $rc' EXIT
 SDK=$ANDROID_HOME; IMG="system-images;android-34;google_apis;x86_64"
 yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMG" emulator platform-tools >/dev/null
 export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
