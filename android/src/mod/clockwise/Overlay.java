@@ -90,11 +90,20 @@ final class Overlay {
     }
 
     private static final Choreographer.FrameCallback tick = new Choreographer.FrameCallback() {
-        int n;
+        int n, k;
+        long since, work, worst;
         @Override public void doFrame(long t) {
             if (stopped || paused) return;
-            frame(System.nanoTime() / 1e9);
-            if (++n % 600 == 0) Log.i("Clockwise", "alive frames=" + n + " pets=" + pets.size());
+            long a = System.nanoTime();
+            frame(a / 1e9);
+            long b = System.nanoTime(), took = b - a;
+            work += took; worst = Math.max(worst, took); n++; k++;
+            if (since == 0) since = a;
+            if (b - since > 5_000_000_000L) {
+                Log.i("Clockwise", "alive frames=" + n + " pets=" + pets.size() + " fps=" + Math.round(k * 1e9 / (b - since))
+                        + " work=" + work / k / 100_000 / 10.0 + "ms worst=" + worst / 1_000_000 + "ms");
+                since = b; work = 0; worst = 0; k = 0;
+            }
             Choreographer.getInstance().postFrameCallback(this);
         }
     };
