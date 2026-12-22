@@ -16,9 +16,7 @@ adb shell pm grant mod.clockwise android.permission.POST_NOTIFICATIONS
 adb logcat -c
 adb shell am start -W -n mod.clockwise/.MainActivity
 sleep 3
-adb shell uiautomator dump /sdcard/u.xml >/dev/null
-XY=$(adb shell cat /sdcard/u.xml | python3 -c 'import re,sys; m=re.search(r"text=\"Start\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",sys.stdin.read(),re.I); a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
-adb shell input tap $XY
+python3 android/tap.py "Start"
 sleep 25
 adb shell dumpsys window windows | grep -A14 "Window #.*mod.clockwise" | grep -E "Window #|mAttrs|Requested" | head -20
 # drag whichever little window is a pet across the screen
@@ -29,9 +27,7 @@ sleep 20
 # the app's settings button must open the menu
 adb shell am start -W -n mod.clockwise/.MainActivity
 sleep 3
-adb shell uiautomator dump /sdcard/u.xml >/dev/null
-XY=$(adb shell cat /sdcard/u.xml | python3 -c 'import re,sys; m=re.search(r"text=\"Friends and settings\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",sys.stdin.read(),re.I); a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
-adb shell input tap $XY
+python3 android/tap.py "Friends and settings"
 sleep 5
 adb shell uiautomator dump /sdcard/u.xml >/dev/null
 adb shell cat /sdcard/u.xml | grep -q "Bring a friend" && echo "settings menu opened" || { echo "settings menu did not open"; exit 1; }
