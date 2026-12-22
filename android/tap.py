@@ -10,7 +10,7 @@ for attempt in range(8):
         a = list(map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node).groups()))
         if text:
             seen.append(text)
-        if text.lower() == want:
+        if text.lower().rstrip(" \u25b8") == want:
             subprocess.run("adb shell input tap %d %d" % ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2), shell=True)
             sys.exit(0)
     for t in seen:                       # a slow emulator likes to claim something "isn't responding"
