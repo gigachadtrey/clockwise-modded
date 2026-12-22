@@ -51,6 +51,14 @@ public class MainActivity extends Activity {
         solid.setText("Accessibility settings");
         solid.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         box.addView(solid);
+        Button numbers = new Button(this);
+        numbers.setText("Show or hide speed numbers");
+        numbers.setOnClickListener(v -> {
+            boolean on = !getSharedPreferences("app", 0).getBoolean("speed", false);
+            getSharedPreferences("app", 0).edit().putBoolean("speed", on).apply();
+            Overlay.showSpeed = on;
+        });
+        box.addView(numbers);
         Button stop = new Button(this);
         stop.setText("Send everyone home");
         stop.setOnClickListener(v -> stopService(new Intent(this, PetService.class)));

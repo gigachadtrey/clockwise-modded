@@ -72,6 +72,10 @@ final class Overlay {
     private static Layer layer;
     private static WindowManager layerWm;
     private static boolean dirty;
+    static boolean showSpeed;
+    private static String speed = "measuring...";
+    private static long drawNs, movedNs, lastMove;
+    private static int moves;
     private static SoundPool pool;
     private static final SparseIntArray sounds = new SparseIntArray();
 
@@ -90,6 +94,7 @@ final class Overlay {
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build();
         size();
         addLayer(s, d);
+        showSpeed = s.getSharedPreferences("app", 0).getBoolean("speed", false);
         boot((int) (vw / res), (int) (vh / res), density * 0.8f / res, (int) (slop / res), System.nanoTime() / 1e9);
         Log.i("Clockwise", "started " + vw + "x" + vh + " pets=" + pets.size());
         Choreographer.getInstance().postFrameCallback(tick);
@@ -107,10 +112,14 @@ final class Overlay {
             long b = System.nanoTime(), took = b - a;
             work += took; worst = Math.max(worst, took); n++; k++;
             if (since == 0) since = a;
-            if (b - since > 5_000_000_000L) {
-                Log.i("Clockwise", "alive frames=" + n + " pets=" + pets.size() + " fps=" + Math.round(k * 1e9 / (b - since))
-                        + " work=" + work / k / 100_000 / 10.0 + "ms worst=" + worst / 1_000_000 + "ms");
-                since = b; work = 0; worst = 0; k = 0;
+            if (b - since > 1_000_000_000L) {
+                speed = "pets " + pets.size() + "  fps " + Math.round(k * 1e9 / (b - since)) + "  engine " + work / k / 100_000 / 10.0
+                        + "ms (worst " + worst / 1_000_000 + ")  draw " + drawNs / k / 100_000 / 10.0 + "ms  touch " + movedNs / k / 100_000 / 10.0 + "ms";
+                Touch first = touches.size() > 0 ? touches.valueAt(0) : null;
+                Log.i("Clockwise", "alive frames=" + n + " " + speed + " moves=" + moves
+                        + (first != null && first.shown ? " at=" + (first.lp.x + first.lp.width / 2) + "," + (first.lp.y + first.lp.height / 2) : ""));
+                since = b; work = 0; worst = 0; k = 0; drawNs = 0; movedNs = 0; moves = 0;
+                changed();
             }
             Choreographer.getInstance().postFrameCallback(this);
         }
@@ -189,6 +198,7 @@ final class Overlay {
         Layer(Context c) { super(c); }
 
         @Override protected void onDraw(Canvas c) {
+            long began = System.nanoTime();
             c.translate(offX, offY);
             c.save();
             c.scale(res, res);
@@ -223,6 +233,12 @@ final class Overlay {
                 pic.setAlpha(s.alpha);
                 c.drawBitmap(s.bmp, s.x * res, s.y * res, pic);
             }
+            drawNs += System.nanoTime() - began;
+            if (showSpeed) {
+                p.setStyle(Paint.Style.FILL); p.setTextSize(14 * density);
+                p.setColor(0xff000000); c.drawRect(0, 0, p.measureText(speed) + 16 * density, 20 * density, p);
+                p.setColor(0xffffffff); c.drawText(speed, 8 * density, 15 * density, p);
+            }
         }
     }
 
@@ -231,7 +247,6 @@ final class Overlay {
         final int who;
         WindowManager.LayoutParams lp;
         boolean shown, held;
-        long movedAt;
         private float downX, downY;
         private long lastTap;
         private final Runnable hold;
@@ -242,21 +257,27 @@ final class Overlay {
             hold = () -> menu(who);
         }
 
-        void follow(Item s) {
-            long now = System.currentTimeMillis();
-            int w = (int) (s.bmp.getWidth() * res), h = (int) (s.bmp.getHeight() * res);
-            int x = (int) (s.x * res) + offX, y = (int) (s.y * res) + offY;
+        private int wantX, wantY, wantW, wantH;
+
+        /** How far the window is from where its pet is now; a missing window is added at once. */
+        int want(Item s) {
+            wantW = (int) (s.bmp.getWidth() * res); wantH = (int) (s.bmp.getHeight() * res);
+            wantX = (int) (s.x * res) + offX; wantY = (int) (s.y * res) + offY;
             if (!shown) {
-                lp = params(w, h, true);
-                lp.x = x; lp.y = y;
+                lp = params(wantW, wantH, true);
+                lp.x = wantX; lp.y = wantY;
+                lp.alpha = 0f;          // nothing to see, so Android need not composite it
                 wm.addView(this, lp);
                 shown = true;
-                movedAt = now;
-            } else if (!held && now - movedAt > 150 && (Math.abs(lp.x - x) > 24 || Math.abs(lp.y - y) > 24 || lp.width != w || lp.height != h)) {
-                lp.x = x; lp.y = y; lp.width = w; lp.height = h;
-                wm.updateViewLayout(this, lp);
-                movedAt = now;
+                return 0;
             }
+            if (held) return 0;
+            return Math.abs(lp.x - wantX) + Math.abs(lp.y - wantY) + Math.abs(lp.width - wantW) / 2 + Math.abs(lp.height - wantH) / 2;
+        }
+
+        void move() {
+            lp.x = wantX; lp.y = wantY; lp.width = wantW; lp.height = wantH;
+            wm.updateViewLayout(this, lp);
         }
 
         void remove() { removeCallbacks(hold); if (shown) { wm.removeViewImmediate(this); shown = false; } }
@@ -266,6 +287,7 @@ final class Overlay {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     host = null;
+                    Log.i("Clockwise", "touched " + who);
                     if ((e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) { menu(who); return true; }
                     boolean dbl = e.getEventTime() - lastTap < 350;
                     lastTap = dbl ? 0 : e.getEventTime();
@@ -311,12 +333,22 @@ final class Overlay {
         if (s != null) { s.x = x; s.y = y; s.alpha = alpha; changed(); }
     }
 
+    /* Moving a window is slow (a round trip to the system), so all the touch windows share ten moves a second. */
     private static void follow() {
+        Touch worstOne = null;
+        int worstBy = 24;
         for (int i = 0; i < pets.size(); i++) {
             int id = pets.keyAt(i);
             Touch t = touches.get(id);
             if (t == null) touches.put(id, t = new Touch(id));
-            t.follow(pets.valueAt(i));
+            int by = t.want(pets.valueAt(i));
+            if (by > worstBy) { worstBy = by; worstOne = t; }
+        }
+        long now = System.nanoTime();
+        if (worstOne != null && now - lastMove > 100_000_000L) {
+            worstOne.move();
+            lastMove = now; moves++;
+            movedNs += System.nanoTime() - now;
         }
     }
 

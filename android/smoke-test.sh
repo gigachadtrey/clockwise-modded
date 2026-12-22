@@ -25,6 +25,13 @@ P=$(adb shell dumpsys window windows | grep -A30 "Window #.*mod.clockwise" | gre
 echo "pet at $P"
 adb shell input swipe $P 300 600 250
 sleep 20
+# the invisible window over the pet must receive touches
+sleep 5
+AT=$(adb logcat -d -s Clockwise | grep -oE "at=[0-9-]+,[0-9-]+" | tail -1 | cut -c4- | tr , " ")
+echo "touching the pet at $AT"
+adb shell input swipe $AT $AT 100
+sleep 2
+adb logcat -d -s Clockwise | grep -q "touched " && echo "touch reached the pet" || { echo "touch did not reach the pet"; exit 1; }
 # the app's settings button must open the menu
 adb shell am start -W -n mod.clockwise/.MainActivity
 sleep 3
