@@ -275,7 +275,6 @@ final class Overlay {
             if (!shown) {
                 lp = params(wantW, wantH, true);
                 lp.x = wantX; lp.y = wantY;
-                lp.alpha = 0f;          // nothing to see, so Android need not composite it
                 wm.addView(this, lp);
                 shown = true;
                 return 0;
