@@ -1,0 +1,402 @@
+package mod.clockwise;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.hardware.display.DisplayManager;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.util.SparseArray;
+import android.util.SparseIntArray;
+import android.view.Choreographer;
+import android.view.ContextThemeWrapper;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowMetrics;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Everything the engine (main_android.c) needs from Android: windows, drawing, touch, sound, menu, settings. */
+final class Overlay {
+    static { System.loadLibrary("clockwise"); }
+
+    private static native void boot(int w, int h, float scale, int slop, double now);
+    private static native void frame(double now);
+    private static native void resize(int w, int h);
+    private static native boolean down(int who, int x, int y, boolean dbl);
+    private static native void pointer(int x, int y, boolean down);
+    private static native void menu(int who);
+    private static native void command(int who, int cmd);
+    private static native String name(int who);
+
+    private static PetService service;
+    private static Context ctx;
+    private static WindowManager wm;
+    private static float density;
+    private static int offX, offY, vw, vh, slop;
+    private static boolean paused, stopped;
+    private static Activity host;       // set while the app's own screen is asking for a menu
+    private static final Handler ui = new Handler(Looper.getMainLooper());
+    private static final SparseArray<Sprite> pets = new SparseArray<>(), bubbles = new SparseArray<>();
+    private static Fx fx;
+    private static SoundPool pool;
+    private static final SparseIntArray sounds = new SparseIntArray();
+
+    static void start(PetService s, int displayId) {
+        service = s;
+        DisplayManager dm = s.getSystemService(DisplayManager.class);
+        Display d = dm.getDisplay(displayId);
+        if (d == null) d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+        Context dc = s.createDisplayContext(d);
+        ctx = Build.VERSION.SDK_INT >= 30 ? dc.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null) : dc;
+        wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+        density = ctx.getResources().getDisplayMetrics().density;
+        slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        pool = new SoundPool.Builder().setMaxStreams(6)
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build();
+        size();
+        boot(vw, vh, density * 0.8f, slop, System.nanoTime() / 1e9);
+        Log.i("Clockwise", "started " + vw + "x" + vh + " pets=" + pets.size());
+        Choreographer.getInstance().postFrameCallback(tick);
+    }
+
+    private static final Choreographer.FrameCallback tick = new Choreographer.FrameCallback() {
+        int n;
+        @Override public void doFrame(long t) {
+            if (stopped || paused) return;
+            frame(System.nanoTime() / 1e9);
+            if (++n % 600 == 0) Log.i("Clockwise", "alive frames=" + n + " pets=" + pets.size());
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
+
+    static void pause(boolean p) {
+        if (p == paused) return;
+        paused = p;
+        if (!p) Choreographer.getInstance().postFrameCallback(tick);
+    }
+
+    static void stop() {
+        stopped = true;
+        for (int i = 0; i < pets.size(); i++) pets.valueAt(i).remove();
+        for (int i = 0; i < bubbles.size(); i++) bubbles.valueAt(i).remove();
+        if (fx != null) fx.remove();
+    }
+
+    /* ---------- the screen: the part between the status bar and the navigation bar ---------- */
+    private static void size() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowMetrics m = wm.getMaximumWindowMetrics();
+            android.graphics.Insets in = m.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            offX = in.left; offY = in.top;
+            vw = m.getBounds().width() - in.left - in.right;
+            vh = m.getBounds().height() - in.top - in.bottom;
+        } else {
+            DisplayMetrics m = new DisplayMetrics();
+            wm.getDefaultDisplay().getMetrics(m);
+            offX = 0; offY = 0; vw = m.widthPixels; vh = m.heightPixels;
+        }
+    }
+
+    static void measure() { ui.postDelayed(() -> { if (!stopped) { size(); resize(vw, vh); } }, 200); }
+
+    private static WindowManager.LayoutParams params(int w, int h, boolean touch) {
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        if (!touch) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        if (Build.VERSION.SDK_INT >= 30) { p.setFitInsetsTypes(0); p.layoutInDisplayCutoutMode = 3; }
+        return p;
+    }
+
+    /* ---------- one little window: a pet or a speech bubble ---------- */
+    private static final class Sprite extends View {
+        final int who;
+        Bitmap bmp;
+        WindowManager.LayoutParams lp;
+        boolean shown;
+        private float downX, downY;
+        private long lastTap;
+        private final boolean bubble;
+        private final Runnable hold;
+
+        Sprite(int who, boolean bubble) {
+            super(ctx);
+            this.who = who;
+            this.bubble = bubble;
+            hold = () -> menu(who);
+        }
+
+        void place(int x, int y, int alpha) {
+            if (bmp == null) return;
+            int px = x + offX, py = y + offY;
+            float a = alpha / 255f;
+            if (!shown) {
+                lp = params(bmp.getWidth(), bmp.getHeight(), true);
+                lp.x = px; lp.y = py; lp.alpha = a;
+                wm.addView(this, lp);
+                shown = true;
+            } else if (lp.x != px || lp.y != py || lp.width != bmp.getWidth() || lp.height != bmp.getHeight() || lp.alpha != a) {
+                lp.x = px; lp.y = py; lp.width = bmp.getWidth(); lp.height = bmp.getHeight(); lp.alpha = a;
+                wm.updateViewLayout(this, lp);
+            }
+        }
+
+        void remove() { removeCallbacks(hold); if (shown) { wm.removeViewImmediate(this); shown = false; } }
+
+        @Override protected void onDraw(Canvas c) { if (bmp != null) c.drawBitmap(bmp, 0, 0, null); }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (bubble) return true;
+            int x = (int) e.getRawX() - offX, y = (int) e.getRawY() - offY;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if ((e.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) { host = null; menu(who); return true; }
+                    host = null;
+                    boolean dbl = e.getEventTime() - lastTap < 350;
+                    lastTap = dbl ? 0 : e.getEventTime();
+                    downX = e.getRawX(); downY = e.getRawY();
+                    if (down(who, x, y, dbl)) { removeCallbacks(hold); break; }
+                    postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(e.getRawX() - downX) + Math.abs(e.getRawY() - downY) > slop) { removeCallbacks(hold); pointer(x, y, true); }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(hold);
+                    pointer(x, y, false);
+                    break;
+                default:
+            }
+            return true;
+        }
+    }
+
+    private static Bitmap bitmap(int[] px, int w, int h, Bitmap old) {
+        Bitmap b = old != null && old.getWidth() == w && old.getHeight() == h ? old : Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        b.copyPixelsFromBuffer(java.nio.ByteBuffer.allocateDirect(px.length * 4).order(java.nio.ByteOrder.nativeOrder()).asIntBuffer().put(px).rewind());
+        return b;
+    }
+
+    /* ---------- called by the engine ---------- */
+    static void present(int id, int[] px, int w, int h, int x, int y, int alpha) {
+        Sprite s = pets.get(id);
+        if (s == null) pets.put(id, s = new Sprite(id, false));
+        s.bmp = bitmap(px, w, h, s.bmp);
+        s.place(x, y, alpha);
+        s.invalidate();
+    }
+
+    static void move(int id, int x, int y, int alpha) { Sprite s = pets.get(id); if (s != null) s.place(x, y, alpha); }
+
+    static void petGone(int id) {
+        Sprite s = pets.get(id);
+        if (s != null) { s.remove(); pets.remove(id); pointer(-100000, -100000, false); }
+        bubbleHide(id);
+        bubbles.remove(id);
+    }
+
+    static int bubble(int id, String text) {
+        TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(13 * density);
+        tp.setColor(0xff221e2a);
+        int pad = (int) (8 * density), tail = (int) (8 * density), max = (int) (200 * density);
+        int tw = (int) Math.min(max, Math.ceil(Layout.getDesiredWidth(text, tp)));
+        StaticLayout l = StaticLayout.Builder.obtain(text, 0, text.length(), tp, Math.max(1, tw)).build();
+        int w = tw + pad * 2 + 4, h = l.getHeight() + pad * 2 + tail + 4;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        android.graphics.Path path = new android.graphics.Path();
+        path.addRoundRect(new RectF(2, 2, w - 2, h - tail - 2), pad, pad, android.graphics.Path.Direction.CW);
+        p.setColor(0xf7ffffff);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.5f * density); p.setColor(0xff2a2230);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.FILL);
+        android.graphics.Path t = new android.graphics.Path();
+        t.moveTo(w / 2f - tail / 2f, h - tail - 3); t.lineTo(w / 2f, h - 2); t.lineTo(w / 2f + tail / 2f, h - tail - 3); t.close();
+        c.drawPath(t, p);
+        c.translate(pad + 2, pad + 2);
+        l.draw(c);
+        Sprite s = bubbles.get(id);
+        if (s == null) bubbles.put(id, s = new Sprite(id, true));
+        s.bmp = b;
+        s.invalidate();
+        return (w & 0xffff) | ((h & 0xffff) << 16);
+    }
+
+    static void bubbleAt(int id, int x, int y, int alpha) { Sprite s = bubbles.get(id); if (s != null) s.place(x, y, alpha); }
+
+    static void bubbleHide(int id) { Sprite s = bubbles.get(id); if (s != null) s.remove(); }
+
+    /* ---------- ropes, lasers, dust and blood: one see-through layer, there only while there is something on it ---------- */
+    private static final class Fx extends View {
+        final SparseArray<int[]> ropes = new SparseArray<>();
+        Bitmap blood;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean shown;
+        Fx() { super(ctx); }
+
+        void changed() {
+            boolean want = blood != null || ropes.size() > 0;
+            if (want && !shown) {
+                WindowManager.LayoutParams lp = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false);
+                lp.alpha = 0.8f;      // Android 12+ blocks touches under a more solid see-through overlay
+                wm.addView(this, lp);
+                shown = true;
+            } else if (!want) remove();
+            invalidate();
+        }
+
+        void remove() { if (shown) { wm.removeViewImmediate(this); shown = false; } }
+
+        @Override protected void onDraw(Canvas c) {
+            c.translate(offX, offY);
+            if (blood != null) c.drawBitmap(blood, 0, 0, null);
+            float w = 2.5f * density;
+            for (int i = 0; i < ropes.size(); i++) {
+                int id = ropes.keyAt(i);
+                int[] q = ropes.valueAt(i);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                if (id >= 1002) {
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xff968470);
+                    for (int k = 0; k + 1 < q.length; k += 2) c.drawRect(q[k] - w / 2, q[k + 1] - w / 2, q[k] + w / 2, q[k + 1] + w / 2, p);
+                } else if (id >= 1000) {
+                    p.setColor(0xffff1414); p.setStrokeWidth(w * 2); c.drawLine(q[0], q[1], q[2], q[3], p);
+                    p.setColor(0xffffe0d6); p.setStrokeWidth(w * 0.7f); c.drawLine(q[0], q[1], q[2], q[3], p);
+                } else {
+                    p.setColor(0xffc79a52); p.setStrokeWidth(w);
+                    for (int k = 0; k + 3 < q.length; k += 2) c.drawLine(q[k], q[k + 1], q[k + 2], q[k + 3], p);
+                }
+            }
+        }
+    }
+
+    private static Fx fx() { if (fx == null) fx = new Fx(); return fx; }
+
+    static void rope(int id, int[] xy) {
+        Fx f = fx();
+        if (xy == null) { if (f.ropes.get(id) == null) return; f.ropes.remove(id); }
+        else f.ropes.put(id, xy);
+        f.changed();
+    }
+
+    static void blood(int[] px, int x, int y, int w, int h) {
+        Fx f = fx();
+        if (f.blood == null || f.blood.getWidth() != vw || f.blood.getHeight() != vh) f.blood = Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888);
+        Bitmap part = bitmap(px, w, h, null);
+        Paint p = new Paint();
+        p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC));
+        new Canvas(f.blood).drawBitmap(part, null, new Rect(x, y, x + w, y + h), p);
+        f.changed();
+    }
+
+    static void bloodClear() { if (fx != null && fx.blood != null) { fx.blood = null; fx.changed(); } }
+
+    /* ---------- settings and sounds ---------- */
+    static void store(byte[] b) {
+        try (FileOutputStream o = new FileOutputStream(new File(service.getFilesDir(), "settings.txt"))) { o.write(b); }
+        catch (IOException e) { Log.w("Clockwise", e); }
+    }
+
+    static byte[] load() {
+        try { return Files.readAllBytes(new File(service.getFilesDir(), "settings.txt").toPath()); }
+        catch (IOException e) { return null; }
+    }
+
+    static void soundLoad(int kind, byte[] wav) {
+        File f = new File(service.getCacheDir(), "s" + kind + ".wav");
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(wav); }
+        catch (IOException e) { Log.w("Clockwise", e); return; }
+        sounds.put(kind, pool.load(f.getPath(), 1));
+    }
+
+    static void soundPlay(int kind) {
+        int id = sounds.get(kind, -1);
+        if (id < 0) return;
+        if (pool.play(id, 1, 1, 1, 0, 1) == 0) ui.postDelayed(() -> pool.play(id, 1, 1, 1, 0, 1), 300);   // still loading
+    }
+
+    static void quit() { ui.post(() -> service.stopSelf()); }
+
+    /* ---------- the app's own screen ---------- */
+    static boolean running() { return ctx != null && !stopped; }
+
+    static void settings(Activity a) { host = a; menu(-1); }
+
+    static void pets(Activity a) {
+        List<Integer> ids = new ArrayList<>();
+        List<CharSequence> names = new ArrayList<>();
+        for (int i = 0; i < 64; i++) { String n = name(i); if (n != null) { ids.add(i); names.add(n); } }
+        new AlertDialog.Builder(a).setTitle("Who?")
+                .setItems(names.toArray(new CharSequence[0]), (d, i) -> { host = a; menu(ids.get(i)); })
+                .show();
+    }
+
+    static void left() { host = null; }
+
+    /* ---------- the menu: over other apps from a pet, or inside the app ---------- */
+    static void menu(byte[] json, int who) {
+        try { show(new JSONArray(new String(json, StandardCharsets.UTF_8)), who); }
+        catch (JSONException e) { Log.w("Clockwise", e); }
+    }
+
+    private static void show(JSONArray items, int who) throws JSONException {
+        List<JSONObject> rows = new ArrayList<>();
+        List<CharSequence> names = new ArrayList<>();
+        String title = null;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject o = items.getJSONObject(i);
+            int kind = o.getInt("y");
+            if (kind == 2) continue;
+            if (kind == 1 && i == 0) { title = o.getString("t"); continue; }
+            rows.add(o);
+            names.add((o.getInt("k") != 0 ? "\u2713 " : "") + o.getString("t") + (kind == 3 ? "  \u25b8" : ""));
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(host != null ? host : new ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert));
+        if (title != null) b.setTitle(title);
+        b.setItems(names.toArray(new CharSequence[0]), (d, i) -> {
+            JSONObject o = rows.get(i);
+            try {
+                if (o.getInt("y") == 3) show(o.optJSONArray("s") == null ? new JSONArray() : o.getJSONArray("s"), who);
+                else if (o.getInt("y") == 0) command(who, o.getInt("c"));
+            } catch (JSONException e) { Log.w("Clockwise", e); }
+        });
+        AlertDialog d = b.create();
+        if (host == null) d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        d.show();
+    }
+}

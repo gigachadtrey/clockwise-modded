@@ -1,6 +1,6 @@
 Clockwise.app/
 Clockwise.exe
-Clockwise
+/Clockwise
 *.zip
 *.o
 .DS_Store

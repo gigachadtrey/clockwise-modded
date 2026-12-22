@@ -20,6 +20,7 @@ done
 "$BT/aapt2" compile --dir android/res -o android-out/res.zip
 "$BT/aapt2" link -I "$JAR" --manifest android/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 \
     --version-name "$VERSION" --version-code "$CODE" --java android-out/gen -o android-out/base.apk android-out/res.zip
+[ -f android/src/mod/clockwise/MainActivity.java ] || { echo "the Java sources are missing"; exit 1; }
 javac --release 11 -classpath "$JAR" -d android-out/classes $(find android/src android-out/gen -name '*.java')
 "$BT/d8" --min-api 26 --lib "$JAR" --output android-out/dex $(find android-out/classes -name '*.class')
 cp android-out/dex/classes.dex android-out/
