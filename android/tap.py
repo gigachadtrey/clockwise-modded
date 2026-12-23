@@ -5,7 +5,7 @@ for attempt in range(8):
     subprocess.run("adb shell uiautomator dump /sdcard/u.xml", shell=True, capture_output=True)
     xml = subprocess.run("adb shell cat /sdcard/u.xml", shell=True, capture_output=True, text=True).stdout
     seen = []
-    for node in re.findall(r"<node [^>]*>", xml):
+    for node in re.findall(r'<node (?:[^>"]|"[^"]*")*>', xml):
         text = re.search(r' text="([^"]*)"', node).group(1)
         a = list(map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node).groups()))
         if text:
