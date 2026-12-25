@@ -10,6 +10,7 @@
 107 RCDATA "art/dew.bin"
 108 RCDATA "art/maxi.bin"
 109 RCDATA "art/aaden.bin"
+110 RCDATA "art/singus.bin"
 1 24 "app.manifest"
 1 VERSIONINFO
 FILEVERSION 1,0,0,0

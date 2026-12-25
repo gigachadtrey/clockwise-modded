@@ -3,7 +3,7 @@
  * up. Props are painted into the pet's own picture (uq_draw, from dressed()), in "grid units" measured from the feet,
  * x forwards and y up. Anything that falls, bounces, swings or hops is integrated with gravity. Included by winplay.h. */
 enum { UQ_NONE, UQ_REWIND, UQ_FAST, UQ_SWEEP, UQ_YOYO, UQ_CAN, UQ_MIRROR, UQ_BOX, UQ_TEA, UQ_DIRT,      /* order = CHARS */
-       UQ_LAPTOP, UQ_SHOTGUN, UQ_SANDWICH, UQ_REBOOT, UQ_VISOR, UQ_CAT, UQ_CASTLE, UQ_TRAIN, UQ_PARTNER };
+       UQ_LAPTOP, UQ_SHOTGUN, UQ_SANDWICH, UQ_REBOOT, UQ_VISOR, UQ_CAT, UQ_CASTLE, UQ_TRAIN, UQ_RAM, UQ_PARTNER };
 _Static_assert(UQ_WINGS == UQ_PARTNER + 1, "UQ_WINGS");
 #define UQ_HIST 90
 static struct { float x; signed char facing; unsigned char frame; } g_uqh[UQ_HIST];   /* Clockwise's last few seconds */
@@ -41,7 +41,8 @@ static void pic_text(Pic *c, double x, double y, const char *t, double size, uin
     static const struct { char ch; unsigned short bits; } F[] = {
         { 'R', 0x6BAD }, { 'O', 0x2B6A }, { 'C', 0x3923 }, { 'K', 0x5BAD }, { 'S', 0x388E }, { 'G', 0x396B }, { 'I', 0x7497 }, { 'T', 0x7492 },
         { 'P', 0x6BA4 }, { 'U', 0x5B6F }, { 'H', 0x5BED }, { 'D', 0x6B6E }, { 'M', 0x5FED }, { '>', 0x4454 }, { '<', 0x1511 }, { '^', 0x2A00 },
-        { '?', 0x6282 }, { '!', 0x2482 }, { '-', 0x01C0 }, { 'v', 0x002A }, { 'x', 0x0AA8 }, { 'o', 0x0AAA }, { '_', 0x0007 }, { '+', 0x05D0 } };
+        { '?', 0x6282 }, { '!', 0x2482 }, { '-', 0x01C0 }, { 'v', 0x002A }, { 'x', 0x0AA8 }, { 'o', 0x0AAA }, { '_', 0x0007 }, { '+', 0x05D0 },
+        { 'A', 0x2BED }, { 'B', 0x6BAE }, { '2', 0x73E7 }, { '3', 0x73CF } };
     int n = (int)strlen(t), px = (int)(size * c->s + 0.5); if (px < 1) px = 1;
     int x0 = (int)(c->ox + c->dir * x * c->s) - (n * 4 - 1) * px / 2, y0 = (int)(c->oy - y * c->s) - 5 * px / 2;
     for (int i = 0; i < n; i++) for (int k = 0; k < (int)(sizeof F / sizeof F[0]); k++) if (F[k].ch == t[i])
@@ -111,8 +112,8 @@ static int start_unique(Pet *p)
         if (!uq_free(p) || !jl_ok(p) || !start_gang(GX_JUMPLINE, p->who)) return 0;
         say(p, L"hold on", 25); return 1;
     }
-    if (p->who < 0 || p->who >= 17 /* one per character */ || !uq_free(p)) return 0;
-    int kind = p->who + 1;
+    if (p->who < 0 || (p->who >= 17 && p->who != WHO_SINGUS) /* one per character */ || !uq_free(p)) return 0;
+    int kind = p->who == WHO_SINGUS ? UQ_RAM : p->who + 1;
     if (kind == UQ_YOYO && rnd(0, 1) && start_heli(p)) return 1;                                                     /* Yottsu's other one */
     if (kind == UQ_FAST) { if (ga_target(p, 700) < 0 || !start_gang(GX_YAMS, p->who)) return 0; say(p, L"YAM TIME!!", 45); return 1; }          /* Counterclockwise */
     if (kind == UQ_REBOOT) { if (ga_target(p, 700) < 0 || !start_gang(GX_LAPTOP, p->who)) return 0; say(p, L"booting RockOS...", 45); return 1; }
@@ -136,7 +137,7 @@ static int start_unique(Pet *p)
     if (kind == UQ_REWIND || kind == UQ_FAST) { p->facing = p->px - l > r - p->px ? -1 : 1; g_uqh_n = 0; }
     static const wchar_t *const line[] = { L"watch my hands go round", L"fast forwarddd!!", L"i should tidy up.", L"wanna see a trick?", L"white monster time",
         L"my hair is perfect today.", L"box time :3", L"tea time? \x2665", L"see ya", L"ok let me push this", L"free lunch bro", L"sandwich time, bonjour",
-        L"Rebooting RockOS...", L"visor test~", L"here kitty kitty", 0, L"Tunnelbanan!" };
+        L"Rebooting RockOS...", L"visor test~", L"here kitty kitty", 0, L"Tunnelbanan!", L"upgrade time" };
     if (line[kind - 1]) say(p, line[kind - 1], 50);
     return 1;
 }
@@ -282,6 +283,12 @@ static int uq_step(Pet *p)
         p->frame = t < sec ? XF_ANIM(AN_POINT, 0) : F_WAVE0 + (t / 5) % 2;
         if (t == 2 * sec) say(p, L"Slussen! T-centralen!", 55);
         return t < 6 * sec;
+    case UQ_RAM:                                        /* Singus: two sticks of RAM go into a little PC, which likes it */
+        p->frame = t < 4 * sec ? XF_ANIM(AN_HOLD, t % (2 * sec) < sec ? 1 : 0) : t < 5 * sec ? F_STAND_BLINK : XF_ANIM(AN_CHEER, (t / 6) % 2);
+        if (t == 2 * sec) say(p, L"not single", 40);
+        if (t == 4 * sec) say(p, L"dual channel", 50);
+        if (t > 5 * sec && t % 4 == 0) uq_bit(p, 8, 58 + rnd(-10, 10), 44, 0.1 * rnd(-12, 12), 0.1 * rnd(25, 50));
+        return t < 6 * sec + sec / 2;
     }
     return 0;
 }
@@ -407,6 +414,20 @@ static void uq_draw(Pet *p, uint32_t *buf, int fr)
         pic_blob(&c, -88, 1.5, 88, 1.5, 0.8, 0xff6a5a4au);
         for (int i = 0; i < 3; i++) { double cx = x - i * 31; if (cx < -84 || cx > 58) continue;
             pic_box(&c, cx, 6, 27, 17, 0xff2f8a5au); pic_fill(&c, cx + 3, 13, 8, 7, 0xffd8f4ffu); pic_fill(&c, cx + 15, 13, 8, 7, 0xffd8f4ffu); pic_disc(&c, cx + 6, 5, 3.4, 0xff30303au); pic_disc(&c, cx + 21, 5, 3.4, 0xff30303au); }
+        break; }
+    case UQ_RAM: {
+        int on = t > 5 * sec, in = t / (2 * sec) > 2 ? 2 : t / (2 * sec);              /* sticks already in the case */
+        double cx = 46, shake = t > 4 * sec && !on ? ((t / 2) % 2 ? 0.8 : -0.8) : 0;
+        pic_box(&c, cx + shake, 2, 26, 38, 0xff2a2d38u); pic_fill(&c, cx + 4 + shake, 6, 18, 26, 0xff14161eu);
+        for (int i = 0; i < 2; i++) pic_fill(&c, cx + 7 + i * 7 + shake, 9, 4, 20, i < in ? on ? 0xffff7ae6u : 0xff4ac07au : 0xff2c303cu);
+        pic_disc(&c, cx + 21 + shake, 36, 0.8, on ? 0xff6cf06cu : 0xffd04040u);
+        if (t < 4 * sec) {                                                             /* the one in hand: held up, then over and down into its slot */
+            double k = clampd((t % (2 * sec) - sec) / (0.9 * sec), 0, 1), k1 = clampd(k * 2, 0, 1), k2 = clampd(k * 2 - 1, 0, 1), sx = cx + 9 + in * 7;
+            double x = hx + 3 + (sx - hx - 3) * k1, y = hy + 4 + (50 - hy - 4) * k1 - 41 * k2 * k2;
+            pic_box(&c, x - 2, y, 4, 20, 0xff4ac07au); for (int i = 0; i < 3; i++) pic_fill(&c, x - 1, y + 3 + i * 6, 2.4, 3.5, 0xff1c2a22u);
+        }
+        if (t > 4 * sec) { pic_box(&c, cx - 9, 50, 44, 15, 0xff14181cu); pic_text(&c, cx + 13, 57.5, on ? "32 GB" : "RAM ?", 1.7, on ? 0xffff9af0u : 0xffffffffu); }
+        for (int i = 0; i < UQ_BITS; i++) if (p->bit[i].kind == 8) { UqBit *b = &p->bit[i]; pic_blob(&c, b->x - 2.4, b->y, b->x + 2.4, b->y, 0.7, 0xffff9af0u); pic_blob(&c, b->x, b->y - 2.4, b->x, b->y + 2.4, 0.7, 0xffff9af0u); }
         break; }
     }
 }

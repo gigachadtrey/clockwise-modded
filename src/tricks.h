@@ -1,7 +1,7 @@
 /* Airborne tricks, as puppets (ST_BRIDGE): Kai flies with wings and can carry up to four; Trey hops from head to head; and
  * anyone may jump at somebody hanging from a window, to hang on them, swing off them or drag them down. Grabbing, hitting
  * or shooting a puppet takes it out of ST_BRIDGE, which ends its part (tricks_tick lets go of anyone depending on it). */
-#define UQ_WINGS 19            /* (one past UQ_PARTNER in uniques.h: Kai's wings) */
+#define UQ_WINGS 20            /* (one past UQ_PARTNER in uniques.h: Kai's wings) */
 static struct { int on, kai, t, n, m[4]; double wx, wy, vx, vy, mx[4], my[4], mvx[4], mvy[4]; } g_fly;
 static int g_uq_hold_random;             /* the tests: nothing starts by itself */
 static double grav_px(void) { return g_world.g > 100 ? g_world.g : 100; }
@@ -152,7 +152,7 @@ static void hop_tick(Pet *p)
 }
 
 /* ---- Yottsu: grab somebody, whirl them round overhead until you both take off */
-#define UQ_ROTOR 20
+#define UQ_ROTOR 21
 static struct { int on, who, v, t, close_by, wait; double th, om, x, y; } g_heli;
 static int start_heli(Pet *p)
 {

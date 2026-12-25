@@ -72,7 +72,7 @@ Speech is printed as it happens; the video shows the fake desktop.
 
 ## 2026 update (all three systems)
 
-New friends **Trey**, **Circuit**, **Pierre**, **Rock**, **Kai**, **Playerz**, **Dew**, **Maxi** and **Aaden**, friends that may grab your mouse pointer, *Bring all friends*, longer speech bubbles, Big by default,
+New friends **Trey**, **Circuit**, **Pierre**, **Rock**, **Kai**, **Playerz**, **Dew**, **Maxi**, **Aaden** and **Singus**, friends that may grab your mouse pointer, *Bring all friends*, longer speech bubbles, Big by default,
 and a new Linux front-end on the shared engine. See **UPDATE-INSTRUCTIONS.md** for how to update macOS, Windows and Linux.
 
 ## Actions
@@ -84,3 +84,7 @@ Every character has one of their own (`src/uniques.h`); there are two-, three- a
 ## Android
 
 `android/` is the Android version: the same engine (`core.h`) with every pet in its own overlay window over your other apps, including on Samsung DeX (open the app on the monitor). Install `Clockwise-android.apk`, open it, allow "Display over other apps", press Start. Drag and throw with a finger, tap to poke, double tap, press and hold or right-click for the menu; the app itself has friends, settings and each pet's menu; tap the notification to send everyone home. Pets are slightly see-through unless you turn on the optional "Clockwise solid pets" accessibility service (it reads nothing). There are no windows to stand on, pets cannot carry your pointer off, and custom images are not supported. GitHub Actions builds it with `android/build-apk.sh` (plain SDK + NDK, no Gradle).
+
+## Mac: permission that survives updates
+
+`build-macos.sh` signs the app with a requirement that names it by its ID (`com.clockwise.desktop-pets`) instead of by one build's hash, so macOS keeps the Accessibility permission when the app is replaced by a newer build. Versions up to v1.7 did not do this: when moving from one of those, remove the old Clockwise entry in System Settings, Privacy & Security, Accessibility once and allow the new one.

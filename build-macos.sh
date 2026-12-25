@@ -31,7 +31,10 @@ fi
 
 # ad-hoc sign (required for arm64 to run outside a signed bundle; replace with a
 # Developer ID identity + notarization for distribution)
-codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
+# The requirement names the app by its ID instead of by the hash of this one build, so macOS keeps the Accessibility
+# permission when the app is updated. (Without a paid Developer ID, that ID is all macOS has to go by.)
+APPID="com.clockwise.desktop-pets"
+codesign --force -s - -i "$APPID" -r="designated => identifier \"$APPID\"" "$APP"
 
 echo "Done: $APP"
 file "$APP/Contents/MacOS/Clockwise"
