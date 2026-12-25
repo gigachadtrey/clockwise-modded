@@ -6,8 +6,11 @@ for attempt in range(8):
     xml = subprocess.run("adb shell cat /sdcard/u.xml", shell=True, capture_output=True, text=True).stdout
     seen = []
     for node in re.findall(r'<node (?:[^>"]|"[^"]*")*>', xml):
-        text = re.search(r' text="([^"]*)"', node).group(1)
-        a = list(map(int, re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node).groups()))
+        label = re.search(r' text="([^"]*)"', node)
+        box = re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', node)
+        if not label or not box:         # some views come without a label or a place: they are not the button
+            continue
+        text, a = label.group(1), list(map(int, box.groups()))
         if text:
             seen.append(text)
         if text.lower().rstrip(" \u25b8") == want:
