@@ -35,6 +35,9 @@ int main(int c, char **v)
         printf("now at most %.4f s\n", most); OK(most < 0.02);
         kill(p, SIGCONT); sleep(6); wid(p, &a); mac_nudge(w, 5, 0, 0, 0, 1); sleep(2); wid(p, &b); OK(b.origin.x - a.origin.x == 5);      /* and it goes on */
         kill(p, SIGKILL);
+        __block int done = 0, other = 0; t0 = CACurrentMediaTime(); OK(mac_apart(^{ sleep(3); }, ^{ done = 1; })); OK(!mac_apart(^{ other = 1; }, ^{ other = 1; }));      /* a picture that takes three seconds */
+        printf("asking took %.4f s\n", CACurrentMediaTime() - t0); OK(CACurrentMediaTime() - t0 < 0.05);
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:4.5]]; OK(done && !other); OK(mac_apart(^{ other = 1; }, ^{ done = 2; })); [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1]]; OK(done == 2 && other);
         NSString *f = @"/tmp/cwfreeze/log.txt"; mac_watch(f); for (int i = 0; i < 20; i++) { mac_beat(); usleep(100000); } OK(![NSFileManager.defaultManager fileExistsAtPath:f]);
         NSString *s = nil; int k = 0; for (; k < 90 && ![s containsString:@"main"]; k++) { sleep(1); s = [NSString stringWithContentsOfFile:f encoding:NSUTF8StringEncoding error:NULL]; } printf("after %d s\n", k); printf("log: %lu characters\n", (unsigned long)s.length); OK([s containsString:@"main"]);
         printf("%d bad\n", bad); return bad != 0;

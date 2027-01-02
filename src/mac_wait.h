@@ -65,6 +65,16 @@ static void mac_nudge(CGWindowID w, int dx, int dy, int dw, int dh, double k)   
     if (start) dispatch_async(q, ^{ nudge_drain(); });
 }
 
+/* ------------------------------------------------------------------ a picture of the screen */
+/* macOS may take seconds over one. Runs work elsewhere and then done on the main thread; 0 = the one before is still at it, nothing was started */
+static int mac_apart(void (^work)(void), void (^done)(void))
+{
+    static int busy; if (busy) return 0;                                  /* (main thread only) */
+    busy = 1;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ @autoreleasepool { work(); } dispatch_async(dispatch_get_main_queue(), ^{ busy = 0; done(); }); });
+    return 1;
+}
+
 /* ------------------------------------------------------------------ when it freezes all the same */
 /* If the pets have stood still for four seconds, macOS's own "sample" writes down what the program was doing, into
  * ~/Library/Logs/Clockwise-freeze.txt. It stays on this Mac. At most three times a run. */

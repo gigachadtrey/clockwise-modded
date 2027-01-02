@@ -2,7 +2,7 @@ name: An app that hangs (Mac)
 on:
   workflow_dispatch:
   push:
-    paths: [studio/src/pick.rs, src/mac_wait.h, tests/mac_freeze.m, .github/workflows/mac-freeze.yml]
+    paths: [studio/src/pick.rs, src/mac_wait.h, src/ai_mac.h, tests/mac_freeze.m, .github/workflows/mac-freeze.yml]
 jobs:
   test:
     runs-on: macos-15-intel

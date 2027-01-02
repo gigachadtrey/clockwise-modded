@@ -317,16 +317,21 @@ static int plat_ai_save(const unsigned char *png, size_t n, const char *name, ch
     snprintf(where, cap, "%s", d.stringByAbbreviatingWithTildeInPath.UTF8String);
     return png_put([d stringByAppendingPathComponent:@(name)].fileSystemRepresentation, png, n);
 }
+static void mac_shot_helper(CGDirectDisplayID d, CGRect r);
 static void plat_ai_shot(void)
 {
     Pet *p = ai_pet(); CGDirectDisplayID d = CGMainDisplayID(); uint32_t n = 0;
     if (p) CGGetDisplaysWithPoint(cg_point((p->mon_l + p->mon_r) / 2.0, (p->mon_t + p->mon_b) / 2.0), 1, &d, &n);
     CGRect r = CGDisplayBounds(d);
-    if (mac_records_self()) {
-        int w, h; uint32_t *px = mac_grab(d, &w, &h);
-        ai_shot(px, w, h, (int)(r.origin.x * mac_k()), (int)(r.origin.y * mac_k()), (int)(w * mac_k()), (int)(h * mac_k())); free(px);
-        return;
-    }
+    static unsigned asked; unsigned me = ++asked;                         /* (an answer nobody waits for any more must not pass for the next one) */
+    __block int may = 0, w = 0, h = 0; __block uint32_t *px = NULL;
+    if (!mac_apart(^{ may = mac_records_self(); if (may) px = mac_grab(d, &w, &h); }, ^{
+        if (me == asked) { if (may) ai_shot(px, w, h, (int)(r.origin.x * mac_k()), (int)(r.origin.y * mac_k()), (int)(w * mac_k()), (int)(h * mac_k())); else mac_shot_helper(d, r); }
+        free(px);
+    })) ai_shot(NULL, 0, 0, 0, 0, 0, 0);                                  /* the last picture still hangs: go on without */
+}
+static void mac_shot_helper(CGDirectDisplayID d, CGRect r)
+{
     mac_ask_helper(@[ @"--mac-shot", [NSString stringWithFormat:@"%u", d] ], ^(NSData *got) {
         int s[2] = { 0, 0 }; if (got.length > sizeof s) memcpy(s, got.bytes, sizeof s);
         if (s[0] > 0 && s[1] > 0 && got.length == sizeof s + (size_t)s[0] * s[1] * 4) {
