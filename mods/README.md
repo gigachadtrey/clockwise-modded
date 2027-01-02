@@ -66,7 +66,7 @@ whether the zip holds the folder or the files themselves. Names of files may hav
 
 ## What a mod can't do
 
-No files, no internet, no programs, no clicking or typing, no window titles, nothing you wrote elsewhere. So trying out somebody's mod
+No files, no internet, no programs, no clicking or typing, no window titles, nothing you wrote elsewhere (unless you let it read the whole keyboard, see `cw.keys()`). So trying out somebody's mod
 can't hurt your computer; the worst it can do is annoy you. A mod that gets stuck or eats too much memory (32 MB) is stopped and
 the pets carry on.
 
@@ -534,12 +534,13 @@ Now "can you juggle?" works. **Pets can do things** has to be on in Pet AI. Up t
 | `cw.screen()` | `.left .top .right .bottom .width .height` |
 | `cw.windows()` | the places to stand on: a list of `.left .right .y` |
 | `local x, y = cw.mouse()` | |
-| `local k = cw.keys()` | which game keys are held: `k.left`, `k.right`, `k.up`, `k.down`, `k.w`, `k.a`, `k.s`, `k.d`, `k.space`. No other keys can be read. Always false on Android, where there is no keyboard to read |
+| `local k = cw.keys()` | which game keys are held: `k.left`, `k.right`, `k.up`, `k.down`, `k.w`, `k.a`, `k.s`, `k.d`, `k.space`. Always false on Android, where there is no keyboard to read. Held ones are there in capitals too: `k.LEFT`, `k.W`, `k.SPACE`. On Windows the user can also allow the rest, with **Read the whole keyboard** under the mod on the Mods page (it shows up once the mod has called `cw.keys()`, and is off at first): then `k.A` to `k.Z`, `k.SHIFT`, `k.ENTER`, `k.ESC`, `k.CTRL` and `k.TAB` are `true` while held. Say so in your mod if it needs them |
+| `cw.channels()` | how many sounds can play at once: 32 on Windows, 24 on Mac and Linux, 6 on Android |
 | `cw.gravity(1)` `cw.bounce(1)` `cw.speed(1)` | gravity 0 to 5, bounce 0 to 2.4, speed 0.05 to 1. Without a number: what it is. `cw.gravity(false)` gives it back to the user |
 | `cw.notify("title", "text")` | a notification, one a minute at most (not on Android) |
 | `cw.send(name, text)` | tells the other mods something: they get it with `cw.on("message", function(name, text, from) end)` |
 | `cw.log(...)` or `print(...)` | a line in the mod's log |
-| `cw.version` `cw.api` | of Clockwise; `cw.api` is 5 (pictures came with 2; flying, things, explosions, sounds and health with 3; hands, own poses, weapons, blood, `cw.near`, `cw.ray` and messages with 4; copies, sizes, clicks, beams, `p:special`, `p:perform`, `cw.wait_until` and sub-menus with 5) |
+| `cw.version` `cw.api` | of Clockwise; `cw.api` is 7 (pictures came with 2; flying, things, explosions, sounds and health with 3; hands, own poses, weapons, blood, `cw.near`, `cw.ray` and messages with 4; copies, sizes, clicks, beams, `p:special`, `p:perform`, `cw.wait_until` and sub-menus with 5; dragging things and text boxes with 6; `cw.keys()` and `cw.channels()` with 7) |
 
 From Lua itself there are `string`, `table`, `math`, `utf8`, `coroutine`, `pcall`, `load` for text, and so on, but no `io` or `os`.
 

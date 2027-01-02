@@ -504,11 +504,11 @@ jobs:
           - Others: [Windows on ARM](URL/Clockwise-windows-arm64.zip), Windows installer [x64](URL/Clockwise-windows-installer-x64.zip) or [ARM](URL/Clockwise-windows-installer-arm64.zip), [Haiku](URL/Clockwise-Haiku.zip), [web](URL/Clockwise-web-wasm.zip), [Windows Phone](URL/Clockwise-windows-phone-arm.appx) (needs sideloading)
 
           **New in this version**
-          - **Fixed on Windows**: the Open freeai.com button (and the folder buttons) could open tab after tab until the browser crashed
-          - **Cici's ears are alive**: they bounce, flop over, fold back when she is scared and twitch, in her own look
-          - Friends only say they were in the middle of something if you throw them during a real Pet AI job
-          - **Mods**: `cw.keys()` tells which game keys are held (arrows, WASD and space, no others; not on Android)
-          - From 4.5: see what they remember, a lag warning on Bring all friends, character files with a personality. From 4.4: platforms for mods
+          - **Mods by Singus**: on Windows up to 32 sounds play at once instead of cutting each other off, and `cw.channels()` tells how many
+          - **More keys for mods** (Windows): allow "Read the whole keyboard" for a mod you trust on the Mods page. It is off at first
+          - **Fixed**: Cici has her ears in the friends list again
+          - Trey talks more like Trey
+          - From 4.6: Cici's ears move, `cw.keys()` for mods, and the Open freeai.com button no longer opens tab after tab
 
           **First run**
           - Android: allow installing from that source, open the app and press Allow in the red Permissions tab. Coming from 3.5 or older, uninstall that one first, one last time: from now on it updates itself.

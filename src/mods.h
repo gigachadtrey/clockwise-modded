@@ -2,7 +2,7 @@
  * defines CW_MODS. Included by ui.h, after ai.h.
  *
  * A mod can do a lot with the pets and nothing at all with the computer: it gets no files, no network, no clicking or typing and no
- * window titles. Each has its own Lua state with a limit on memory and on how long it may think at a time, so a broken one is
+ * window titles (and no keys but the nine for games, unless the user lets it: mc_keys). Each has its own Lua state with a limit on memory and on how long it may think at a time, so a broken one is
  * stopped and shown as broken instead of taking everybody down. src/mods.lua is the friendly side (the `cw` table), this is what
  * it is built on. Changed files are read again by themselves. */
 #pragma once
@@ -24,7 +24,7 @@
 #define MOD_FUEL_START 40000            /* ...and for starting up */
 #define MOD_FUEL_IN 300                 /* ...and inside of something the program is doing */
 extern int cw_lua_fuel;                 /* lua_all.c */
-typedef struct { char id[64], path[640], err[300]; unsigned long long stamp; int dir, on, fold /* its settings are collapsed */, stop, errs, seen; unsigned told[8]; int ntold; lua_State *L; int H; size_t mem; unsigned wants; unsigned noted;
+typedef struct { char id[64], path[640], err[300]; unsigned long long stamp; int dir, on, fold /* its settings are collapsed */, keys /* may read all of them */, keyed /* wants some */, stop, errs, seen; unsigned told[8]; int ntold; lua_State *L; int H; size_t mem; unsigned wants; unsigned noted;
     unsigned char *zip; size_t zipn; char home[256];                /* dir: 1 a folder, 2 a zip (kept here while it runs; home: the folder in it) */
     char name[80], about[300], author[80], version[24], file[80];    /* from its manifest.json; file: what lies in the mods folder */
     ModImg *img[MOD_IMGS]; int nimg; size_t imgmem; } Mod;
@@ -529,16 +529,35 @@ static int mc_screen(lua_State *L)
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive) { l = g_pets[i].work_l; t = g_pets[i].work_t; r = g_pets[i].work_r; b = g_pets[i].work_b; break; }
     lua_pushnumber(L, l); lua_pushnumber(L, t); lua_pushnumber(L, r); lua_pushnumber(L, b); return 4;
 }
-/* cw.keys(): only these game keys are ever looked at, never what is typed. Each front end with a keyboard sets g_plat_keys (bits in this order). */
+/* cw.keys(): nine game keys, which each front end with a keyboard sets in g_plat_keys (bits in this order). The rest of the keyboard only on
+ * Windows, and only for a mod the user has allowed it on the Mods page ("modkeys"): held letters are also what somebody types elsewhere. */
 static unsigned (*g_plat_keys)(void);
 static int mc_keys(lua_State *L)
 {
-    static const char *const K[] = { "left", "right", "up", "down", "w", "a", "s", "d", "space" };
-    unsigned b = g_plat_keys ? g_plat_keys() : 0; lua_createtable(L, 0, 9);
-    for (int i = 0; i < 9; i++) { lua_pushboolean(L, (b >> i) & 1); lua_setfield(L, -2, K[i]); }
+    static const char *const K[] = { "left", "right", "up", "down", "w", "a", "s", "d", "space" }, *const BIG[] = { "LEFT", "RIGHT", "UP", "DOWN", "W", "A", "S", "D", "SPACE" };
+    unsigned b = g_plat_keys ? g_plat_keys() : 0; lua_createtable(L, 0, 12);
+    for (int i = 0; i < 9; i++) { lua_pushboolean(L, (b >> i) & 1); lua_setfield(L, -2, K[i]); if ((b >> i) & 1) { lua_pushboolean(L, 1); lua_setfield(L, -2, BIG[i]); } }
+    if (g_mod_cur) g_mod_cur->keyed = 1;
+#ifdef _WIN32
+    if (!g_mod_cur || !g_mod_cur->keys) return 1;
+    for (int i = 0; i < 26; i++) if (GetAsyncKeyState('A' + i) & 0x8000) { char n[2] = { (char)('A' + i), 0 }; lua_pushboolean(L, 1); lua_setfield(L, -2, n); }
+    static const struct { const char *name; int vk; } E[] = { { "SHIFT", VK_SHIFT }, { "ENTER", VK_RETURN }, { "ESC", VK_ESCAPE }, { "CTRL", VK_CONTROL }, { "TAB", VK_TAB } };
+    for (int i = 0; i < 5; i++) if (GetAsyncKeyState(E[i].vk) & 0x8000) { lua_pushboolean(L, 1); lua_setfield(L, -2, E[i].name); }
+#endif
     return 1;
 }
 static int mc_mouse(lua_State *L) { int x, y; pointer_pos(&x, &y); lua_pushinteger(L, x); lua_pushinteger(L, y); return 2; }
+static int mc_channels(lua_State *L)                                /* how many sounds can play at once */
+{
+#ifdef _WIN32
+    lua_pushinteger(L, 32);                                         /* main.c: MIX_VOICES */
+#elif defined __ANDROID__
+    lua_pushinteger(L, 6);                                          /* Overlay.java: setMaxStreams */
+#else
+    lua_pushinteger(L, MOD_SOUNDS);                                 /* each by itself */
+#endif
+    return 1;
+}
 static int mc_windows(lua_State *L)                                 /* where they can stand: places only, never what the windows are */
 {
     lua_newtable(L);
@@ -1022,7 +1041,7 @@ static int mod_boot(lua_State *L)                                   /* (protecte
 {
     static const luaL_Reg LIB[] = { { LUA_GNAME, luaopen_base }, { LUA_COLIBNAME, luaopen_coroutine }, { LUA_TABLIBNAME, luaopen_table }, { LUA_STRLIBNAME, luaopen_string }, { LUA_MATHLIBNAME, luaopen_math }, { LUA_UTF8LIBNAME, luaopen_utf8 }, { NULL, NULL } };
     static const luaL_Reg F[] = { { "count", mc_count }, { "name", mc_name }, { "id", mc_id }, { "busy", mc_busy }, { "version", mc_version }, { "who", mc_who }, { "list", mc_list }, { "known", mc_known }, { "settable", mc_settable },
-        { "get", mc_get }, { "set", mc_set }, { "say", mc_say }, { "act", mc_act }, { "shot", mc_shot }, { "blood", mc_blood }, { "send", mc_send }, { "wear", mc_wear }, { "chat", mc_chat }, { "screen", mc_screen }, { "mouse", mc_mouse }, { "keys", mc_keys }, { "windows", mc_windows }, { "platform", mc_platform }, { "standing", mc_standing }, { "parts", mc_parts }, { "clock", mc_clock }, { "log", mc_log },
+        { "get", mc_get }, { "set", mc_set }, { "say", mc_say }, { "act", mc_act }, { "shot", mc_shot }, { "blood", mc_blood }, { "send", mc_send }, { "wear", mc_wear }, { "chat", mc_chat }, { "screen", mc_screen }, { "mouse", mc_mouse }, { "keys", mc_keys }, { "channels", mc_channels }, { "windows", mc_windows }, { "platform", mc_platform }, { "standing", mc_standing }, { "parts", mc_parts }, { "clock", mc_clock }, { "log", mc_log },
         { "json", mc_json }, { "world", mc_world }, { "notify", mc_notify }, { "want", mc_want }, { "menu", mc_menu }, { "tool", mc_tool }, { "save", mc_save }, { "saved", mc_saved }, { "file", mc_file }, { "draw", md_draw }, { "text", md_text },
         { "pixels", md_pixels }, { "body", mc_body }, { "image", mc_image }, { "picture", md_picture }, { "attach", mc_attach }, { "failed", mc_failed }, { "skin", mc_skin }, { "quiet", mc_quiet }, { "volume", mc_volume }, { "alpha", mc_alpha }, { "shake", mc_shake }, { "character", mc_character }, { "thing", mc_thing }, { "tap", mc_tap }, { "input", mc_input }, { "copy", mc_copy }, { "resize", mc_resize }, { "special", mc_special }, { "sound", mc_sound }, { "size", mc_size }, { "named", mc_named }, { NULL, NULL } };
     for (const luaL_Reg *l = LIB; l->func; l++) { luaL_requiref(L, l->name, l->func, 1); lua_pop(L, 1); }
@@ -1115,7 +1134,7 @@ static void mod_found(const char *n, void *u)
     if (!mod_plain(id) || strlen(p) >= sizeof g_mod[0].path) { static char told[64]; if (strcmp(told, id)) { snprintf(told, sizeof told, "%s", id); mod_logs(id, "not loaded: its name may only have letters, digits, spaces and - _ . ( )"); } return; }
     Mod *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].id, id)) m = &g_mod[i];
     if (m && m->seen) return;                                       /* both foo.lua and foo.zip or foo/main.lua: the first one wins */
-    if (!m) { if (g_nmod == MOD_MAX) return; m = &g_mod[g_nmod++]; memset(m, 0, sizeof *m); snprintf(m->id, sizeof m->id, "%s", id); wchar_t key[64]; mod_key(m, key); m->on = ini_get(L"Mods", key, 1) != 0; m->fold = ini_get(L"ModsFold", key, 0) != 0; }
+    if (!m) { if (g_nmod == MOD_MAX) return; m = &g_mod[g_nmod++]; memset(m, 0, sizeof *m); snprintf(m->id, sizeof m->id, "%s", id); wchar_t key[64]; mod_key(m, key); m->on = ini_get(L"Mods", key, 1) != 0; m->keys = ini_get(L"ModsKeys", key, 0) == 1; m->fold = ini_get(L"ModsFold", key, 0) != 0; }
     m->seen = 1;
     if (m->stamp == st && m->L) return;
     if (m->stamp == st && (!m->on || m->stop)) return;
@@ -1369,7 +1388,11 @@ static void mods_state(UiStr *u)
     ui_add(u, "\"mods\":["); int n = 0;
     for (int i = 0; i < g_nmod; i++) {
         Mod *m = &g_mod[i]; if (!m->stamp) continue;
-        ui_add(u, "%s{\"id\":\"%s\",\"file\":\"%s\",\"on\":%d,\"dir\":%d,\"fold\":%d,\"err\":", n++ ? "," : "", m->id, m->file, m->on, m->dir, m->fold);
+        ui_add(u, "%s{\"id\":\"%s\",\"file\":\"%s\",\"on\":%d,\"dir\":%d,\"fold\":%d,", n++ ? "," : "", m->id, m->file, m->on, m->dir, m->fold);
+#ifdef _WIN32
+        if (m->keyed || m->keys) ui_add(u, "\"keys\":%d,", m->keys);
+#endif
+        ui_add(u, "\"err\":");
         wchar_t w[320]; ai_u2w(m->err, w, 320); ui_wstr(u, w); ui_add(u, ",");
         int ok = 0; if (mod_begin(m, "json")) { if (mod_run(m, 0, 1, MOD_FUEL)) { size_t k; const char *s = lua_tolstring(m->L, -1, &k); if (s && k < 60000) { ui_raw(u, s, k); ok = 1; } lua_pop(m->L, 1); } }
         if (!ok) { ui_add(u, "\"name\":"); ai_u2w(m->name[0] ? m->name : m->id, w, 320); ui_wstr(u, w); ui_add(u, ",\"about\":"); ai_u2w(m->about, w, 320); ui_wstr(u, w); ui_add(u, ",\"author\":"); ai_u2w(m->author, w, 320); ui_wstr(u, w); ui_add(u, ",\"version\":"); ai_u2w(m->version, w, 320); ui_wstr(u, w); ui_add(u, ",\"opts\":[]"); }
@@ -1413,7 +1436,7 @@ static int mod_remove(Mod *m)
     }
     return !mod_stamp(m->path);
 }
-/* "modtog", "modfold", "moddel", "modadd" (name, then the text), "modset" (name, setting, value): a line each in the body */
+/* "modtog", "modfold", "modkeys", "moddel", "modadd" (name, then the text), "modset" (name, setting, value): a line each in the body */
 static const char *mods_request(const char *req, const char *body)
 {
     char id[64], p[640], n[80]; const char *e = strchr(body, '\n'); size_t k = e ? (size_t)(e - body) : strlen(body); Mod *m = NULL; int a;
@@ -1456,11 +1479,13 @@ static const char *mods_request(const char *req, const char *body)
         }
     } else if (!m) return NULL;
     else if (!strncmp(req, "modfold", 7)) { wchar_t key[64]; mod_key(m, key); m->fold = !m->fold; ini_put(L"ModsFold", key, m->fold); }
+    else if (!strncmp(req, "modkeys", 7)) { wchar_t key[64]; mod_key(m, key); m->keys = !m->keys; ini_put(L"ModsKeys", key, m->keys); }
     else if (!strncmp(req, "modtog", 6)) {
         wchar_t key[64]; mod_key(m, key); m->on = !m->on; ini_put(L"Mods", key, m->on);
         mod_close(m); m->stop = 0; m->err[0] = 0; if (m->on) mod_open(m); else { mod_manifest(m); mod_drop(m); }
     } else if (!strncmp(req, "moddel", 6)) {
         static char msg[300]; wchar_t key[64]; mod_key(m, key); mod_close(m); snprintf(n, sizeof n, "%s", m->file);
+        m->keys = m->keyed = 0; ini_put(L"ModsKeys", key, 0);        /* (another one with this name has to ask again) */
         m->on = 0; m->stop = 0; m->err[0] = 0;                      /* whatever happens: it does not start again by itself */
         if (!mod_remove(m)) { ini_put(L"Mods", key, 0); mod_manifest(m); mod_drop(m); snprintf(msg, sizeof msg, "%s could not be deleted: another program has it open, or it is write-protected. It is switched off.", n); return msg; }
         m->stamp = 0; mods_scan();

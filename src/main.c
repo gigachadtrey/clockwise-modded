@@ -774,13 +774,196 @@ static BYTE *make_bang(int kind)
     }
     return buf;
 }
-static void plat_evil_sound(int which) { PlaySoundW((LPCWSTR)EVIL_WAV(which), NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); }
+/* ------------------------------------------------------------------ mixer: several sounds at once
+ * PlaySoundW plays one sound at a time, so a new sound cut the last one off. This is a small
+ * software mixer: each sound is copied into a voice, mixed to 44.1 kHz stereo and sent to waveOut.
+ * A slot (a mod's sound index, or -1/-2 for built-in sounds) can stop all of its own voices. */
+#define MIX_RATE 44100
+#define MIX_CH 2
+#define MIX_FRAMES 512
+#define MIX_BUFS 4
+#define MIX_VOICES 32
+#define MIX_MASTER 0.82f
+typedef struct {
+    int used, slot;
+    unsigned char *data;
+    const unsigned char *pcm;
+    size_t frames;
+    unsigned channels, rate, format, bits;
+    double pos, step;
+} MixVoice;
+static MixVoice g_mixv[MIX_VOICES];
+static CRITICAL_SECTION g_mix_cs;
+static int g_mix_ok;
+static HWAVEOUT g_mix_wo;
+static HANDLE g_mix_ev;                                   /* there is something to play */
+static WAVEHDR g_mix_hdr[MIX_BUFS];
+static short g_mix_buf[MIX_BUFS][MIX_FRAMES * MIX_CH];
+static unsigned mix_u16(const unsigned char *p) { return (unsigned)p[0] | ((unsigned)p[1] << 8); }
+static unsigned mix_u32(const unsigned char *p) { return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24); }
+static int mix_parse(MixVoice *v, const unsigned char *d, size_t n)
+{
+    if (n < 12 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4)) return 0;
+    size_t at = 12;
+    unsigned fmt = 0, ch = 0, rate = 0, bits = 0;
+    const unsigned char *pcm = NULL; size_t pcm_len = 0;
+    while (at + 8 <= n) {
+        const unsigned char *id = d + at;
+        size_t sz = mix_u32(d + at + 4), body = at + 8;
+        if (body > n) break;
+        if (sz > n - body) sz = n - body;
+        if (!memcmp(id, "fmt ", 4) && sz >= 16) {
+            fmt = mix_u16(d + body); ch = mix_u16(d + body + 2); rate = mix_u32(d + body + 4); bits = mix_u16(d + body + 14);
+        } else if (!memcmp(id, "data", 4) && !pcm) {
+            pcm = d + body; pcm_len = sz;
+        }
+        if (pcm && fmt) break;
+        at = body + sz + (sz & 1);
+        if (at <= body) break;
+    }
+    if (!pcm || !fmt || !ch || ch > 2 || !rate || bits > 32) return 0;
+    if (fmt != 1 && fmt != 3) return 0;                  /* PCM or IEEE float */
+    if (fmt == 3 && bits != 32) return 0;
+    if (bits != 8 && bits != 16 && bits != 24 && bits != 32) return 0;
+    size_t block = (size_t)ch * (bits / 8);
+    if (!block || pcm_len < block) return 0;
+    v->pcm = pcm; v->channels = ch; v->rate = rate; v->format = fmt; v->bits = bits;
+    v->frames = pcm_len / block; v->pos = 0; v->step = (double)rate / MIX_RATE;
+    return v->frames > 0;
+}
+static float mix_at(const MixVoice *v, size_t frame, unsigned c)
+{
+    unsigned bps = v->bits / 8;
+    const unsigned char *p = v->pcm + (frame * v->channels + c) * bps;
+    if (v->format == 3) { float x; memcpy(&x, p, 4); return x; }
+    if (v->bits == 8) return ((int)p[0] - 128) * (1.0f / 128.0f);
+    if (v->bits == 16) return (short)(p[0] | ((unsigned)p[1] << 8)) * (1.0f / 32768.0f);
+    if (v->bits == 24) { int x = p[0] | ((int)p[1] << 8) | ((int)p[2] << 16); if (x & 0x800000) x -= 0x1000000; return x * (1.0f / 8388608.0f); }
+    { int32_t x; memcpy(&x, p, 4); return (float)(x / 2147483648.0); }
+}
+static void mix_voice_clear(int i)
+{
+    if (g_mixv[i].data) free(g_mixv[i].data);
+    memset(&g_mixv[i], 0, sizeof g_mixv[i]);
+}
+static void mix_render(short *out, int nframes)
+{
+    float acc[MIX_FRAMES * MIX_CH];
+    memset(acc, 0, (size_t)nframes * MIX_CH * sizeof(float));
+    for (int vi = 0; vi < MIX_VOICES; vi++) {
+        MixVoice *v = &g_mixv[vi];
+        if (!v->used) continue;
+        int finished = 0;
+        for (int n = 0; n < nframes; n++) {
+            if (v->pos >= (double)v->frames) { finished = 1; break; }
+            size_t i0 = (size_t)v->pos, i1 = i0 + 1 < v->frames ? i0 + 1 : i0;
+            float frac = (float)(v->pos - (double)i0);
+            unsigned rch = v->channels > 1 ? 1 : 0;
+            float l0 = mix_at(v, i0, 0), r0 = mix_at(v, i0, rch);
+            float l1 = mix_at(v, i1, 0), r1 = mix_at(v, i1, rch);
+            acc[n * 2] += l0 + (l1 - l0) * frac;
+            acc[n * 2 + 1] += r0 + (r1 - r0) * frac;
+            v->pos += v->step;
+        }
+        if (finished) mix_voice_clear(vi);
+    }
+    for (int n = 0; n < nframes * MIX_CH; n++) {
+        float s = acc[n] * MIX_MASTER;
+        if (s > 1.0f) s = 1.0f; else if (s < -1.0f) s = -1.0f;
+        out[n] = (short)(s * 32767.0f);
+    }
+}
+static int mix_busy(void) { int n = 0; EnterCriticalSection(&g_mix_cs); for (int i = 0; i < MIX_VOICES; i++) n += g_mixv[i].used; LeaveCriticalSection(&g_mix_cs); return n; }
+static void mix_close(void)
+{
+    waveOutReset(g_mix_wo);
+    for (int i = 0; i < MIX_BUFS; i++) if (g_mix_hdr[i].dwFlags & WHDR_PREPARED) waveOutUnprepareHeader(g_mix_wo, &g_mix_hdr[i], sizeof(WAVEHDR));
+    waveOutClose(g_mix_wo); g_mix_wo = NULL;
+}
+static int mix_open(void)
+{
+    WAVEFORMATEX wf; memset(&wf, 0, sizeof wf);
+    wf.wFormatTag = WAVE_FORMAT_PCM; wf.nChannels = MIX_CH; wf.nSamplesPerSec = MIX_RATE; wf.wBitsPerSample = 16;
+    wf.nBlockAlign = MIX_CH * 2; wf.nAvgBytesPerSec = MIX_RATE * wf.nBlockAlign;
+    if (waveOutOpen(&g_mix_wo, WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) { g_mix_wo = NULL; return 0; }
+    memset(g_mix_hdr, 0, sizeof g_mix_hdr);
+    for (int i = 0; i < MIX_BUFS; i++) {
+        g_mix_hdr[i].lpData = (LPSTR)g_mix_buf[i]; g_mix_hdr[i].dwBufferLength = (DWORD)sizeof g_mix_buf[i];
+        if (waveOutPrepareHeader(g_mix_wo, &g_mix_hdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) { mix_close(); return 0; }
+    }
+    return 1;
+}
+/* the speakers are open only while something plays (and a second longer): a PC with an open sound device does not go to sleep, and
+ * the next sound finds the headphones that were plugged in since */
+static DWORD WINAPI mix_thread(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        if (!mix_busy()) WaitForSingleObject(g_mix_ev, INFINITE);
+        if (!mix_busy()) continue;
+        if (!mix_open()) { EnterCriticalSection(&g_mix_cs); for (int i = 0; i < MIX_VOICES; i++) mix_voice_clear(i); LeaveCriticalSection(&g_mix_cs); continue; }      /* no speakers */
+        for (int next = 0, still = 0; still < MIX_RATE / MIX_FRAMES; next = (next + 1) % MIX_BUFS) {
+            volatile WAVEHDR *h = &g_mix_hdr[next];
+            for (int guard = 0; guard < 500 && (h->dwFlags & WHDR_INQUEUE); guard++) Sleep(1);
+            if (h->dwFlags & WHDR_INQUEUE) break;               /* stuck, or gone: open it again */
+            still = mix_busy() ? 0 : still + 1;
+            EnterCriticalSection(&g_mix_cs); mix_render(g_mix_buf[next], MIX_FRAMES); LeaveCriticalSection(&g_mix_cs);
+            if (waveOutWrite(g_mix_wo, &g_mix_hdr[next], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) { Sleep(50); break; }
+        }
+        mix_close();
+    }
+    return 0;
+}
+static void mix_init(void)
+{
+    if (g_mix_ok) return;
+    if (!g_mix_ev) { InitializeCriticalSection(&g_mix_cs); g_mix_ev = CreateEventW(NULL, FALSE, FALSE, NULL); }
+    HANDLE t = g_mix_ev ? CreateThread(NULL, 0, mix_thread, NULL, 0, NULL) : NULL;
+    if (t) { CloseHandle(t); g_mix_ok = 1; }
+}
+static int mix_start(const unsigned char *wav, size_t n, int slot)
+{
+    if (!wav) return 0;
+    if (!n) {
+        if (memcmp(wav, "RIFF", 4)) return 0;
+        n = (size_t)mix_u32(wav + 4) + 8;
+    }
+    if (n < 44 || n > (64u << 20)) return 0;
+    unsigned char *copy = (unsigned char *)malloc(n);
+    if (!copy) return 0;
+    memcpy(copy, wav, n);
+    MixVoice v; memset(&v, 0, sizeof v);
+    if (!mix_parse(&v, copy, n)) { free(copy); return 0; }
+    v.used = 1; v.slot = slot;
+    mix_init();
+    if (!g_mix_ok) { free(copy); return 0; }
+    int at = -1;
+    EnterCriticalSection(&g_mix_cs);
+    for (int i = 0; i < MIX_VOICES; i++) if (!g_mixv[i].used) { at = i; break; }
+    if (at >= 0) { v.data = copy; g_mixv[at] = v; }
+    LeaveCriticalSection(&g_mix_cs);
+    if (at < 0) { free(copy); return 0; }
+    SetEvent(g_mix_ev);
+    return 1;
+}
+static void mix_stop_slot(int slot)
+{
+    if (!g_mix_ok) return;
+    EnterCriticalSection(&g_mix_cs);
+    for (int i = 0; i < MIX_VOICES; i++) if (g_mixv[i].used && g_mixv[i].slot == slot) mix_voice_clear(i);
+    LeaveCriticalSection(&g_mix_cs);
+}
+static void plat_evil_sound(int which) { mix_start(EVIL_WAV(which), EVIL_LEN(which), -1); }
 #ifdef CW_MODS
-static void plat_mod_sound(int slot, const unsigned char *wav, size_t n) { static int last = -1; (void)n; if (wav) { last = slot; PlaySoundW((LPCWSTR)wav, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); } else if (last == slot) { last = -1; PlaySoundW(NULL, NULL, 0); } }
+static void plat_mod_sound(int slot, const unsigned char *wav, size_t n)
+{
+    if (wav) mix_start(wav, n, slot);
+    else mix_stop_slot(slot);
+}
 #endif
 static void plat_shot_sound(int weapon)
 {
-    if (g_gun_sound && g_snd[weapon]) PlaySoundW((LPCWSTR)g_snd[weapon], NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    if (g_gun_sound && g_snd[weapon]) mix_start(g_snd[weapon], 0, -2);
 }
 /* bang: whoever is under the cursor gets hit */
 static void fire(void)

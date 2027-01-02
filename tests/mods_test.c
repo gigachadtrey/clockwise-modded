@@ -302,7 +302,8 @@ static void boss_mod(void)
     ready(WHO_KAI); free(give("boss.zip", z, zip_of(z, 3, name, d, len)));
     Mod *m = get("boss"); if (!m || !m->L) printf("boss: m=%d n=%d\n", !!m, g_nmod); OK(m && m->L && !m->err[0]); if (m && m->err[0]) printf("%s\n", m->err);
     run(1); OK(g_shake_x || g_shake_y); run(3); OK(!g_shake_x && !g_shake_y); OK(!m->err[0]); if (m->err[0]) printf("%s\n", m->err);
-    free(cw_ui_call("modtog\nboss")); run(1); free(cw_ui_call("moddel\nboss"));
+    OK(!m->keys); free(cw_ui_call("modkeys\nboss")); OK(m->keys == 1); { wchar_t key[64]; mod_key(m, key); OK(ini_get(L"ModsKeys", key, 0) == 1);       /* the whole keyboard: off at first, kept, and gone with the mod */
+    free(cw_ui_call("modtog\nboss")); run(1); free(cw_ui_call("moddel\nboss")); OK(!m->keys && !ini_get(L"ModsKeys", key, 0)); }
 }
 static unsigned tkeys(void) { return 1u | 1u << 4 | 1u << 8; }        /* left, W and space */
 int main(int c, char **v)
@@ -312,7 +313,7 @@ int main(int c, char **v)
     spawn(WHO_TREY, NULL); spawn(WHO_KAI, NULL); spawn(WHO_BREAD, NULL); run(6);
     OK(g_mod_ready);
     { g_plat_keys = tkeys; lua_State *L = luaL_newstate(); luaL_requiref(L, "_G", luaopen_base, 1); lua_pushcfunction(L, mc_keys); lua_setglobal(L, "K");
-      OK(!luaL_dostring(L, "local k=K(); assert(k.left and k.space and k.w and not k.right and not k.up and not k.a); local n=0; for _ in pairs(k) do n=n+1 end assert(n==9)")); g_plat_keys = NULL; OK(!luaL_dostring(L, "for _,v in pairs(K()) do assert(v==false) end")); lua_close(L); }
+      OK(!luaL_dostring(L, "local k=K(); assert(k.left and k.space and k.w and not k.right and not k.up and not k.a and k.LEFT and k.W and k.SPACE and not k.A); local n=0; for _ in pairs(k) do n=n+1 end assert(n==12)")); g_plat_keys = NULL; OK(!luaL_dostring(L, "for _,v in pairs(K()) do assert(v==false) end")); lua_close(L); }
     /* the built-in one is there from the start and switched off. Deleted, it stays away until it is asked for; an old one of ours is replaced, a changed one is not */
     { Mod *b = get("p80"); char q[400]; size_t k; OK(g_nmod == 3 && b && !b->on && !b->L && strstr(b->name, "P-80")); mod_root(q, sizeof q, "p80.zip"); OK(mod_stamp(q));
       free(cw_ui_call("moddel\np80")); mods_builtin(); mods_scan(); OK(!mod_stamp(q)); int x = -1, n = 0; for (int i = 0; i < MOD_EXAMPLES; i++) if (MOD_EXAMPLE[i].built) { x = i; n++; } OK(n == 3);
@@ -350,7 +351,7 @@ int main(int c, char **v)
               "cw.on('click',function(q) cw.store.click=q.name end) p:walk_to(s.left+300) cw.after(9,function() cw.store.x=p.x end)");
     run(2); poke(&g_pets[WHO_KAI]); spawn(WHO_MINA, NULL); run(3); begin_bye(&g_pets[WHO_MINA]); run(6);
     { Mod *m = get("t1"); if (m->err[0]) printf("t1: %s\n", m->err); OK(!m->err[0]);
-      put("t1", "local function must(n,v) if not v then error('check '..n) end end local s=cw.store must(14,s.a[3].b=='x\\ny\"' and s.timer and s.film and s.spawned=='Mina' and s.left=='Mina' and s.click=='Kai')"); if (get("t1")->err[0]) printf("t1: %s\n", get("t1")->err); OK(!get("t1")->err[0]); }
+      put("t1", "local function must(n,v) if not v then error('check '..n) end end local s=cw.store must(14,s.a[3].b=='x\\ny\"' and s.timer and s.film and s.spawned=='Mina' and s.left=='Mina' and s.click=='Kai') must(15,cw.api==7 and type(cw.keys())=='table')"); if (get("t1")->err[0]) printf("t1: %s\n", get("t1")->err); OK(!get("t1")->err[0]); }
     put("t1", "local i=0 cw.on('say',function(p,t) i=i+1 if t=='abc' then return 'changed' end if t=='quiet' then return false end end) cw.after(0.1,function() assert(i>=2) end)");
     { wchar_t b[300]; OK(!wcscmp(mod_say(&g_pets[0], L"abc", b, 300), L"changed")); OK(!mod_say(&g_pets[0], L"quiet", b, 300)); OK(!wcscmp(mod_say(&g_pets[0], L"other", b, 300), L"other")); } run(0.5); OK(!get("t1")->err[0]); put("t1", NULL);
     arms(); api5(seed); packs(seed); crowd(); newer(); packs_of_sprites(); boss_mod(); fails();

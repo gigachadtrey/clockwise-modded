@@ -253,6 +253,13 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 ui.add(egui::Label::new(RichText::new(err).color(Color32::from_rgb(0xff, 0x8a, 0x8a))).wrap());
             }
             let (opts, fold) = (m["opts"].as_array().map_or(0, Vec::len), num(&m["fold"]) == 1);
+            if on && !m["keys"].is_null() {
+                row(ui, "Read the whole keyboard", "For games with more keys than the arrows, WASD and space. It then sees every key you press, also in other apps and in passwords. Only for mods you trust.", |ui| {
+                    if switch(ui, num(&m["keys"]) == 1).clicked() {
+                        app.link.send(format!("modkeys\n{id}"));
+                    }
+                });
+            }
             if on && !fold {
                 for o in m["opts"].as_array().into_iter().flatten() {
                     option(app, ui, &id, o);
