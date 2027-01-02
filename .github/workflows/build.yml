@@ -506,7 +506,8 @@ jobs:
           - Others: [Windows on ARM](URL/Clockwise-windows-arm64.zip), Windows installer [x64](URL/Clockwise-windows-installer-x64.zip) or [ARM](URL/Clockwise-windows-installer-arm64.zip), [Haiku](URL/Clockwise-Haiku.zip), [web](URL/Clockwise-web-wasm.zip), [Windows Phone](URL/Clockwise-windows-phone-arm.appx) (needs sideloading)
 
           **New in this version**
-          - **Fixed**: a pet that had pulled itself up to hang by its hands stayed stiff. Throw it or swing it about and it goes limp again; let go gently and it still lands on its feet
+          - **Fixed on Mac**: with "Pets can look at the screen" on, all the pets stood still while macOS took the picture, sometimes for seconds. They carry on now
+          - From 4.9: a pet that had pulled itself up to hang by its hands stayed stiff. Throw it or swing it about and it goes limp again; let go gently and it still lands on its feet
           - From 4.8, for Macs: Add a mod, Import, Export and choosing a picture no longer crash the settings window, and a busy app or Discord no longer makes the pets stand still
           - If they ever freeze on a Mac, what Clockwise was doing is saved in `~/Library/Logs/Clockwise-freeze.txt` (it stays on your Mac)
 
