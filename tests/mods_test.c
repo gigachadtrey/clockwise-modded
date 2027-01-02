@@ -5,10 +5,10 @@ static char g_dir[400];
 #define CW_NO_BUILTIN_CHAR
 #include <wchar.h>
 #define OWN_INI                        /* what is on and off is remembered here */
-static struct { wchar_t k[64]; int v; } g_ini[64]; static int g_inin;
-static int ini_at(const wchar_t *s, const wchar_t *k) { if (!wcscmp(s, L"Mods")) for (int i = 0; i < g_inin; i++) if (!wcscmp(g_ini[i].k, k)) return i; return -1; }
+static struct { const wchar_t *s; wchar_t k[64]; int v; } g_ini[96]; static int g_inin;
+static int ini_at(const wchar_t *s, const wchar_t *k) { for (int i = 0; i < g_inin; i++) if (!wcscmp(g_ini[i].s, s) && !wcscmp(g_ini[i].k, k)) return i; return -1; }
 static int ini_get(const wchar_t *s, const wchar_t *k, int def) { int i = ini_at(s, k); return i < 0 ? def : g_ini[i].v; }
-static void ini_put(const wchar_t *s, const wchar_t *k, int v) { int i = ini_at(s, k); if (wcscmp(s, L"Mods") || (i < 0 && g_inin == 64)) return; if (i < 0) wcscpy(g_ini[i = g_inin++].k, k); g_ini[i].v = v; }
+static void ini_put(const wchar_t *s, const wchar_t *k, int v) { int i = ini_at(s, k); if ((wcscmp(s, L"Mods") && wcscmp(s, L"ModsKeys")) || (i < 0 && g_inin == 96)) return; if (i < 0) g_ini[g_inin].s = s, wcscpy(g_ini[i = g_inin++].k, k); g_ini[i].v = v; }
 #define STRESS_MAIN ai_stress_main
 #include "ai_stress.c"
 #include <sys/stat.h>
