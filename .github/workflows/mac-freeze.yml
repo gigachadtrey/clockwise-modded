@@ -16,6 +16,7 @@ jobs:
           for f in "$PWD/mac_freeze" /bin/bash; do sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,flags) VALUES('kTCCServiceAccessibility','$f',1,2,4,1,0)" || true; done
           ./mac_freeze
       - name: The file picker of the settings window
+        if: always()
         run: |
           (cd studio && cargo build -q)
           printf 'import http.server as h\nclass A(h.BaseHTTPRequestHandler):\n  def do_POST(s):\n    s.rfile.read(int(s.headers.get("Content-Length",0))); s.send_response(200); s.send_header("Content-Length","2"); s.end_headers(); s.wfile.write(b"{}")\n  def log_message(*a): pass\nh.ThreadingHTTPServer(("127.0.0.1",8123),A).serve_forever()\n' > fake.py

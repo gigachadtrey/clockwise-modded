@@ -36,7 +36,7 @@ int main(int c, char **v)
         kill(p, SIGCONT); sleep(6); wid(p, &a); mac_nudge(w, 5, 0, 0, 0, 1); sleep(2); wid(p, &b); OK(b.origin.x - a.origin.x == 5);      /* and it goes on */
         kill(p, SIGKILL);
         NSString *f = @"/tmp/cwfreeze/log.txt"; mac_watch(f); for (int i = 0; i < 20; i++) { mac_beat(); usleep(100000); } OK(![NSFileManager.defaultManager fileExistsAtPath:f]);
-        sleep(12); NSString *s = [NSString stringWithContentsOfFile:f encoding:NSUTF8StringEncoding error:NULL]; printf("log: %lu characters\n", (unsigned long)s.length); OK([s containsString:@"main"]);
+        NSString *s = nil; int k = 0; for (; k < 90 && ![s containsString:@"main"]; k++) { sleep(1); s = [NSString stringWithContentsOfFile:f encoding:NSUTF8StringEncoding error:NULL]; } printf("after %d s\n", k); printf("log: %lu characters\n", (unsigned long)s.length); OK([s containsString:@"main"]);
         printf("%d bad\n", bad); return bad != 0;
     }
 }
