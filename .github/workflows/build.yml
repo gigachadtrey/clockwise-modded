@@ -506,10 +506,9 @@ jobs:
           - Others: [Windows on ARM](URL/Clockwise-windows-arm64.zip), Windows installer [x64](URL/Clockwise-windows-installer-x64.zip) or [ARM](URL/Clockwise-windows-installer-arm64.zip), [Haiku](URL/Clockwise-Haiku.zip), [web](URL/Clockwise-web-wasm.zip), [Windows Phone](URL/Clockwise-windows-phone-arm.appx) (needs sideloading)
 
           **New in this version**
-          - **Fixed on Mac**: Add a mod, Import, Export and choosing a picture made the settings window crash when macOS had no file picker to give
-          - **Fixed on Mac**: the pets no longer stand still when a window they push belongs to an app that is busy, or when Discord hangs
-          - If they ever freeze on a Mac again, what Clockwise was doing is saved in `~/Library/Logs/Clockwise-freeze.txt` (it stays on your Mac)
-          - From 4.7: 32 sounds at once and more keys for mods on Windows, by Singus; Cici's ears in the friends list; Trey talks more like Trey
+          - **Fixed**: a pet that had pulled itself up to hang by its hands stayed stiff. Throw it or swing it about and it goes limp again; let go gently and it still lands on its feet
+          - From 4.8, for Macs: Add a mod, Import, Export and choosing a picture no longer crash the settings window, and a busy app or Discord no longer makes the pets stand still
+          - If they ever freeze on a Mac, what Clockwise was doing is saved in `~/Library/Logs/Clockwise-freeze.txt` (it stays on your Mac)
 
           **First run**
           - Android: allow installing from that source, open the app and press Allow in the red Permissions tab. Coming from 3.5 or older, uninstall that one first, one last time: from now on it updates itself.
