@@ -96,6 +96,10 @@ static void ui_faces(UiStr *u)
         const uint32_t *words = set_words(set);
         if (!words) continue;
         rle_decode(words + fs_of(set)->off[0][0], src, SRC_W * SRC_H);
+        if (set == SET_CICI && !g_skin[set]) {          /* her ears are not in the picture */
+            static const Ear still[2] = { { .len = 1 }, { .len = 1 } }; const short (*j)[2] = fs_of(set)->joint[0][F_STAND]; double k = 0.1 * CW_SS;
+            fox_draw(still, 10 * k, src, SRC_W, SRC_H, SRC_W, j[J_H][0] * k - CW_PADX * CW_SS, j[J_H][1] * k - CW_PADT * CW_SS, atan2(j[J_H][0] - j[J_N][0], j[J_N][1] - j[J_H][1]), 0);
+        }
         if (!had) { free(g_words[set]); g_words[set] = NULL; }        /* do not keep everyone's art in memory */
         int x0 = SRC_W, y0 = SRC_H, x1 = 0, y1 = 0;
         for (int y = 0; y < SRC_H; y++) for (int x = 0; x < SRC_W; x++) if (src[y * SRC_W + x] >> 24 > 40) {

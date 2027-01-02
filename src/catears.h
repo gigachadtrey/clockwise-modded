@@ -110,11 +110,11 @@ static int fox_make(double s)
     }
     return 1;
 }
-static void fox_draw(Pet *p, uint32_t *dst, int W, int H, int stride, double hx, double hy, double up, int fi)
+static void fox_draw(const Ear *ears, double s, uint32_t *dst, int W, int H, int stride, double hx, double hy, double up, int fi)
 {
-    enum { N = 24 }; if (!fox_make(p->s)) return; double s = p->s, c0 = cos(up), s0 = sin(up); int mir = fi ? -1 : 1;      /* (the drawing looks to the left) */
+    enum { N = 24 }; if (!fox_make(s)) return; double c0 = cos(up), s0 = sin(up); int mir = fi ? -1 : 1;      /* (the drawing looks to the left) */
     for (int k = 0; k < 2; k++) {
-        const Ear *q = &g_ears[p->who].e[fi ? !k : k]; double ox = (k ? 9.6 : -9.4) * mir * s, oy = -10 * s, base = up + mir * (k ? 38 : -7) * M_PI / 180, px[N + 1], py[N + 1], an[N + 1], L = -FX_Y0 * s * q->len / N; int flip = (k ? -1 : 1) * mir;
+        const Ear *q = &ears[fi ? !k : k]; double ox = (k ? 9.6 : -9.4) * mir * s, oy = -10 * s, base = up + mir * (k ? 38 : -7) * M_PI / 180, px[N + 1], py[N + 1], an[N + 1], L = -FX_Y0 * s * q->len / N; int flip = (k ? -1 : 1) * mir;
         px[0] = hx + ox * c0 - oy * s0; py[0] = hy + ox * s0 + oy * c0; double x0 = px[0], x1 = x0, y0 = py[0], y1 = y0;
         for (int i = 0; i <= N; i++) { double u = (double)i / N; an[i] = base + (q->bend * (0.35 + 0.65 * u) + q->tip * u * u) * clampd(u * 6, 0, 1); }
         for (int i = 1; i <= N; i++) { double a = (an[i - 1] + an[i]) / 2; px[i] = px[i - 1] + sin(a) * L; py[i] = py[i - 1] - cos(a) * L; x0 = fmin(x0, px[i]); x1 = fmax(x1, px[i]); y0 = fmin(y0, py[i]); y1 = fmax(y1, py[i]); }
@@ -139,7 +139,7 @@ static void fox_draw(Pet *p, uint32_t *dst, int W, int H, int stride, double hx,
 static void ears_draw(Pet *p, uint32_t *dst, int W, int H, int stride, double hx, double hy, double ux, double uy, int fi)
 {
     ears_need(p); int w = p->who; double r = FS(p)->acc_r10 * 0.1 * p->s, rx = -uy, ry = ux; g_ears[w].ux = (float)ux; g_ears[w].uy = (float)uy;
-    if (fox_ears(p)) fox_draw(p, dst, W, H, stride, hx, hy, atan2(ux, -uy), fi);
+    if (fox_ears(p)) fox_draw(g_ears[w].e, p->s, dst, W, H, stride, hx, hy, atan2(ux, -uy), fi);
     if (!cat_ears(p) || !p->wear[SLOT_HEAD].px) return;
     for (int e = 0; e < 2; e++) { int side = e ? 1 : -1; double t = g_ears[w].top[fi ? e : !e] - 0.10 * r, x = hx + rx * side * 0.56 * r + ux * t, y = hy + ry * side * 0.56 * r + uy * t; ear_draw(dst, W, H, stride, x, y, ux, uy, r, side, &g_ears[w].e[e], g_ears[w].fur); }
 }
