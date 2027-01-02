@@ -130,6 +130,7 @@ jobs:
           cc -O2 -w -Isrc tests/cheese_test.c $R -o cheese &
           cc -O2 -w -Isrc tests/halves_test.c $R -o halves &
           cc -O2 -w -Isrc tests/tailgrab_test.c $R -o tailgrab &
+          cc -O2 -w -Isrc tests/relimp_test.c $R -o relimp &
           cc -g -O1 -w -Isrc tests/trey_test.c $R -o trey &
           cc -g -O1 -w -Isrc tests/cen_test.c $R -o cen &
           cc -O2 -w -Isrc tests/rampage_test.c $R -o ramp &
@@ -176,6 +177,7 @@ jobs:
           seq 1 2 | ASAN_OPTIONS=detect_leaks=0 xargs -P 2 -I{} sh -c './cattail {} > cattail{}.log' || { grep -ahv '^\[' cattail*.log; exit 1; }
           ./tail > tail.log || { grep -av '^\[' tail.log; exit 1; }
           seq 0 3 | xargs -P 4 -I{} sh -c './tailgrab {} > tailgrab{}.log' || { grep -ahv '^\[' tailgrab*.log; exit 1; }
+          seq 0 3 | xargs -P 4 -I{} sh -c './relimp {} > relimp{}.log' || { grep -ahv '^\[' relimp*.log; exit 1; }
           ./trey > trey.log || { grep -a 'FAIL\|bad' trey.log; exit 1; }
           ./cen > cen.log || { grep -a 'FAIL\|bad' cen.log; exit 1; }
           ./halves > halves.log || { grep -av '^\[' halves.log; exit 1; }

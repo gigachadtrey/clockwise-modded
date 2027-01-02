@@ -2795,6 +2795,7 @@ static void classify_grab(Pet *p, double wx, double wy)
 /* caught in mid-air: no pose change and no waiting -- he is held right where the cursor touched him,
    keeping the (limp or stiff) body he had and whatever motion he had */
 static int body_at(Pet *p, double x, double y);
+static void hang_loosen(Pet *p);
 static int pc_inside(const RBody *b, double x, double y, double *d, double *nx, double *ny);
 static void catch_in_air(Pet *p)
 {
@@ -2820,7 +2821,7 @@ static void catch_in_air(Pet *p)
     if (best > 36) { lx = b->lx[bk]; ly = b->ly[bk]; }                 /* off the body: nearest point on it */
     p->pin.body = bi; p->pin.lx = lx; p->pin.ly = ly;
     p->pin.freq = 40; p->pin.zeta = 1.0; p->pin.max_f = 1e9;
-    p->weld_on = 0; p->grab_both = 0; p->calm_t = 0; p->hang_phase = 0;
+    p->weld_on = 0; p->grab_both = 0; p->calm_t = 0; if (p->hang_phase) hang_loosen(p);
     p->grab_kind = 1; p->grab_sx = lx + b->com_sx; p->grab_sy = ly + b->com_sy;
     p->grab_hx = FS(p)->head[p->facing > 0][p->rb_frame][0] * 0.1 * p->s; p->grab_hy = FS(p)->head[p->facing > 0][p->rb_frame][1] * 0.1 * p->s;
     if (p->limbs) { p->grab_kind = 2; for (int l = 0; l < L_COUNT; l++) if (p->bidx[l] == bi) p->grab_limb = l; }
@@ -3006,6 +3007,19 @@ static void hang_settle(Pet *p)
         if (arm) { J->lo = -0.06; J->hi = 0.06; J->k = 30.0 * Im; J->damp = 8.0 * Im; }
         else if (leg) { J->lo = -0.28; J->hi = 0.28; J->k = 12.0 * Im; J->damp = 5.0 * Im; }
         else { J->lo = -0.18; J->hi = 0.18; J->k = 12.0 * Im; J->damp = 5.0 * Im; }          /* neck */
+    }
+}
+/* and limp again, from exactly the pose he is in: swung hard, thrown, or taken off a ledge. He is still held by the hand */
+static void hang_loosen(Pet *p)
+{
+    p->hang_phase = 0; p->calm_t = p->still_t = 0;
+    int ti = p->limbs ? p->bidx[L_TORSO] : -1; if (ti < 0) return;
+    for (int k = 0; k < p->nrj; k++) {
+        RBJoint *J = &p->rj[k]; if (J->a != ti) continue;
+        double lim = J->b == p->bidx[L_HEAD] ? 0.9 : J->b == p->bidx[L_ARM_NEAR] || J->b == p->bidx[L_ARM_FAR] ? 2.8 : 1.4, rel = p->rb[J->b].phi - p->rb[ti].phi;
+        double Ia = 1.0 / p->rb[ti].inv_I, Ib = 1.0 / p->rb[J->b].inv_I, Im = Ia < Ib ? Ia : Ib;
+        J->ref = 2 * M_PI * round(rel / (2 * M_PI)); rel -= J->ref;               /* (arms straight up may be past the limit: no jerk back) */
+        J->lo = fmin(-lim, rel); J->hi = fmax(lim, rel); J->k = 3.0 * Im; J->damp = 2.0 * Im;
     }
 }
 
@@ -3240,6 +3254,7 @@ static void drag_frame(Pet *p)
     /* swing detection: whip him around fast enough and the limbs let go */
     RBody *b0 = &p->rb[0];
     double spd = hypot(b0->vx, b0->vy), spin = fabs(b0->w);
+    double hand = p->hand_n > 3 ? hypot(p->hand[0][0] - p->hand[3][0], p->hand[0][1] - p->hand[3][1]) / (3 * FRAME_DT) : 0;      /* the hand, not the body: pulling himself up is a swing too */
     if (g_debug && getenv("CLOCKWISE_DEBUG_STILL") && g_frame % 30 == 0) fprintf(stderr, "STILL f%u limbs=%d spd=%.0f spin=%.2f still=%.2f phase=%d\n", g_frame, p->limbs, spd, spin, p->still_t, p->hang_phase);
     if (!p->limbs && !(spin < 3.0 && spd < 400 && p->hang_phase == 0)) p->still_t = 0;
     if (p->rope && !p->limbs) drag_limbs_on(p);                         /* roped: always ragdoll */
@@ -3249,12 +3264,15 @@ static void drag_frame(Pet *p)
             p->still_t += FRAME_DT;
             if (p->still_t > 2.2 && !sit_body(p)) { p->still_t = 0; drag_limbs_on(p); if (p->limbs && !p->grab_tail) hang_begin(p); }    /* held still: he pulls himself up to the cursor */
         }
+    } else if (p->hang_phase && p->st == ST_DRAG && !p->cg && (hand > 1000 / g_sens || (p->hang_phase == 2 && hand > 250 / g_sens && (spin > 4.0 / g_sens || spd > 1000 / g_sens)))) {
+        hang_loosen(p);                                                 /* swung about while he hangs by his hands: a rag again */
+        p->grab_kind = 2; p->grab_limb = L_ARM_NEAR; p->grab_both = 0; p->grab_t = 1;
     } else if (p->hang_phase == 1) {
         p->hang_t += FRAME_DT;
         RBody *pb = &p->rb[p->pin.body]; double wx, wy; rb_local_to_world(pb, p->pin.lx, p->pin.ly, &wx, &wy);
         if (hypot(cx - wx, cy - wy) < 6 || p->hang_t > 1.8) hang_settle(p);       /* hands on the cursor: he hangs by both hands */
     } else if (p->hang_phase == 2 || p->hang_phase == 4) {
-        /* hanging by the arms / sitting on a ledge: stays put until dropped */
+        /* hanging by the arms / sitting on a ledge: stays put until dropped or swung */
     } else {
         if (p->rope) { p->calm_t = 0; p->still_t = 0; }                                  /* on a rope he stays limp: never pulls himself up or stands */
         else if (spin < 3.0 && spd < 400) { p->calm_t += FRAME_DT; p->still_t += FRAME_DT; } else { p->calm_t = 0; p->still_t = 0; }
@@ -3323,7 +3341,8 @@ static void end_drag(Pet *p)
     memset(p->dec_st, 0, sizeof p->dec_st);
     if (p->weld_on) { if (p->nrj > 0) p->nrj--; p->weld_on = 0; }      /* let go of both legs */
     int was_limp = p->limbs;
-    if (p->limbs && p->hang_phase == 2 && sp < 900) {          /* he was hanging by his arms: lets go and lands properly */
+    if (p->limbs && p->hang_phase && (p->hang_phase != 2 || sp > 380 / g_sens)) hang_loosen(p);      /* thrown: limp */
+    else if (p->limbs && p->hang_phase == 2) {          /* he was hanging by his arms: lets go and lands properly */
         double ax, ay, vax, vay; rb_anchor(p, &ax, &ay, &vax, &vay);
         rb_begin_body(p, F_FALL0, ax, ay, -p->rb[0].phi, vax, vay, 0);
         was_limp = 0;
