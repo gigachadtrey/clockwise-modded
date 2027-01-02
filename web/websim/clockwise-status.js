@@ -98,8 +98,8 @@
     const reason = e.reason;
     if (isClockwise(reason?.stack) || isClockwise(reason?.message)) fail(reason instanceof Error ? reason : new Error(String(reason)));
   });
-  // Clockwise 4.5: clockwise.wasm in pieces (a single upload can hold 8 MB). One stream again for the progress bar.
-  const ENGINE = Array.from({ length: 13 }, (_, i) => 'engine-4.5-' + i + '.bin'), ENGINE_SIZE = 93155997;
+  // Clockwise 4.7: clockwise.wasm in pieces (a single upload can hold 8 MB). One stream again for the progress bar.
+  const ENGINE = Array.from({ length: 13 }, (_, i) => 'engine-4.7-' + i + '.bin'), ENGINE_SIZE = 92874765;
   async function fetchEngine(base) {
     const parts = await Promise.all(ENGINE.map(name => fetch(base + name)));
     const bad = parts.find(part => !part.ok);
@@ -128,7 +128,7 @@
       let bytes = await readCachedWasm(log);
       const fromCache = !!bytes;
       if (fromCache) {
-        log('Loaded clockwise.wasm from local cache (93.2 MB).', 'cw-success');
+        log('Loaded clockwise.wasm from local cache (92.9 MB).', 'cw-success');
       } else {
       stage = 'the WebAssembly download';
       const progress = progressLine('Downloading clockwise.wasm…');
