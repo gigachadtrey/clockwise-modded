@@ -5,8 +5,8 @@
 	<key>CFBundleName</key><string>Clockwise</string>
 	<key>CFBundleDisplayName</key><string>Clockwise</string>
 	<key>CFBundleIdentifier</key><string>com.clockwise.desktop-pets</string>
-	<key>CFBundleVersion</key><string>4.7</string>
-	<key>CFBundleShortVersionString</key><string>4.7</string>
+	<key>CFBundleVersion</key><string>4.8</string>
+	<key>CFBundleShortVersionString</key><string>4.8</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleExecutable</key><string>Clockwise</string>
 	<key>CFBundleIconFile</key><string>clockwise</string>
