@@ -78,7 +78,7 @@ static int try_act(Pet *p)
         static const wchar_t *al[AN_COUNT] = { L"bravo!", L"woooo!", L"look, balance", L"cardio time", L"over there!", L"*dabs*", L"check these out", L"hi-ya!",
                                                L"float like a butterfly", L"idk", L"\x266a shredding \x266a", L"hup two", L"biiig stretch", L"disco!" };
         p->act_dir = rnd(0, AN_IDLE - 1);
-        if (p->b_life <= 0) say(p, al[p->act_dir], 45);
+        if (p->b_life <= 0) say(p, p->act_dir == AN_CLAP && who_orig(p->who) == WHO_TREY ? L"yooo" : al[p->act_dir], 45);      /* (Trey does not say bravo) */
         return 1;
     }
     if (act == ACT_BALANCE || act == ACT_PATROL || act == ACT_PEEK || act == ACT_SLIDE) {

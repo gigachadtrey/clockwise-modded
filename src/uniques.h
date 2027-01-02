@@ -584,7 +584,7 @@ static int uq_step(Pet *p)
         return t < 7 * sec;
     case UQ_MANGOS:                                     /* juggles three mangos, more or less */
         p->frame = XF_ANIM(AN_HOLD, (t / 9) % 2);
-        if (t == 3 * sec) { static const wchar_t *const w[] = { L"67 mangos", L"PEAK", L"bro i'm actually good at this", L"mango fried chips next" }; say(p, w[rnd(0, 3)], 50); }
+        if (t == 3 * sec) { static const wchar_t *const w[] = { L"67 mangos", L"nah im locked in", L"bro i'm actually good at this", L"mango fried chips next" }; say(p, w[rnd(0, 3)], 50); }
         if (t == 6 * sec + 4) say(p, rnd(0, 1) ? L"my mango bro" : L"skill issue", 45);
         return t < 7 * sec;
     case UQ_MONSTER: return monster_step(p, t, l, r);

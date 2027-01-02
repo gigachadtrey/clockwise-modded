@@ -168,7 +168,7 @@ static int wish_step(int t)
 {
     static const wchar_t *const ASK[] = { L"did you wishlist jumpline", L"hey. did you wishlist", L"so did you wishlist me yet", L"wishlisted? yes or no" }, *const JOY[] = { L"YAYYY", L"YOU WISHLISTED", L"yay yay yay", L"best day ever" },
         *const MAD[] = { L"ok.", L"wrong answer", L"oh. ok. hold still" }, *const DONE[] = { L"wishlist jumpline", L"think about it on the way down", L"anyway. jumpline. on itch.io", L"ill ask again later" };
-    static const wchar_t *const YEAH[3][3] = { { L"yea bro i did", L"yeah its peak", L"obviously boiiii" }, { L"yes. wishlisted", L"burrito wishlisted", L"yep. twice" }, { L"yea. now gimme something for it", L"ok yes i did. happy?", L"i did. dont tell aaden" } },
+    static const wchar_t *const YEAH[3][3] = { { L"yea bro i did", L"yeah already did", L"obviously boiiii" }, { L"yes. wishlisted", L"burrito wishlisted", L"yep. twice" }, { L"yea. now gimme something for it", L"ok yes i did. happy?", L"i did. dont tell aaden" } },
         *const NOPE[3][3] = { { L"nah", L"i forgor", L"uhh no bro" }, { L"no", L"whats a wishlist", L"nope. im a burrito" }, { L"no lmao", L"no. tell him to work on slime killer", L"what do i get for it. no" } };
     Pet *p = ga_m(0);
     if (g_ga.phase <= 1) {
