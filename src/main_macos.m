@@ -28,6 +28,7 @@ static double g_hands_off;           /* until then no pet takes clicks: one of t
 #include "core.h"
 #include "ui.h"
 #include "httpd.h"
+#include "mac_wait.h"
 static void open_studio(void);
 #include "icon_png.h"
 
@@ -104,6 +105,7 @@ static int discord_try_path(const char *path)
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return 0;
     int nosig = 1; setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &nosig, sizeof nosig);
+    fcntl(fd, F_SETFL, O_NONBLOCK);              /* a Discord that hangs must not hang the pets: what does not fit is dropped and it connects again */
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof addr);
     addr.sun_family = AF_UNIX;
@@ -605,7 +607,6 @@ static int win_rect(Window w, int *x0, int *yt, int *x1, int *yb)
     return info_rect(d, x0, yt, x1, yb);
 }
 /* Moving another app's window takes the Accessibility permission (System Settings > Privacy & Security). We ask once. */
-extern AXError _AXUIElementGetWindow(AXUIElementRef el, CGWindowID *wid);
 static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
 {
     static int asked;
@@ -613,33 +614,7 @@ static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
         if (!asked) { asked = 1; AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{ (__bridge id)kAXTrustedCheckOptionPrompt : @YES }); }
         return;
     }
-    static CGWindowID cached; static AXUIElementRef el;
-    if (cached != (CGWindowID)w || !el) {
-        if (el) { CFRelease(el); el = NULL; }
-        NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)w));
-        pid_t pid = [[list.firstObject objectForKey:(id)kCGWindowOwnerPID] intValue];
-        if (!pid) return;
-        AXUIElementRef app = AXUIElementCreateApplication(pid);
-        AXUIElementSetMessagingTimeout(app, 0.05f);              /* a hung app must not hang the pets */
-        CFTypeRef wins = NULL;
-        if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &wins) == kAXErrorSuccess && wins) {
-            for (id o in (__bridge NSArray *)wins) {
-                CGWindowID id_ = 0;
-                if (_AXUIElementGetWindow((__bridge AXUIElementRef)o, &id_) == kAXErrorSuccess && id_ == (CGWindowID)w) { el = (AXUIElementRef)CFRetain((__bridge CFTypeRef)o); break; }
-            }
-            CFRelease(wins);
-        }
-        CFRelease(app);
-        cached = (CGWindowID)w;
-        if (!el) return;
-    }
-    CFTypeRef pv = NULL, sv = NULL; CGPoint pt; CGSize sz;
-    if (AXUIElementCopyAttributeValue(el, kAXPositionAttribute, &pv) != kAXErrorSuccess) { CFRelease(el); el = NULL; return; }
-    if (AXUIElementCopyAttributeValue(el, kAXSizeAttribute, &sv) != kAXErrorSuccess) { CFRelease(pv); return; }
-    AXValueGetValue((AXValueRef)pv, kAXValueCGPointType, &pt); AXValueGetValue((AXValueRef)sv, kAXValueCGSizeType, &sz);
-    CFRelease(pv); CFRelease(sv);
-    if (dx || dy) { pt.x += dx / mac_k(); pt.y += dy / mac_k(); AXValueRef v = AXValueCreate(kAXValueCGPointType, &pt); AXUIElementSetAttributeValue(el, kAXPositionAttribute, v); CFRelease(v); }
-    if (dw || dh) { sz.width += dw / mac_k(); sz.height += dh / mac_k(); AXValueRef v = AXValueCreate(kAXValueCGSizeType, &sz); AXUIElementSetAttributeValue(el, kAXSizeAttribute, v); CFRelease(v); }
+    mac_nudge((CGWindowID)w, dx, dy, dw, dh, mac_k());
 }
 /* Some games fill the screen with a window that sits above status windows, which hid the pets. While the app in front does that, go one
    step above it. (Apps in a fullscreen Space need nothing: new_panel lets the pets join those.) */
@@ -1331,7 +1306,7 @@ static void wave_all(void)
 @property (strong) NSStatusItem *status;
 @end
 @implementation CWApp
-- (void)tick:(NSTimer *)t { (void)t; run_frames(); cw_http_poll(); discord_tick(); ai_mac_tick(); }
+- (void)tick:(NSTimer *)t { (void)t; mac_beat(); run_frames(); cw_http_poll(); discord_tick(); ai_mac_tick(); }
 - (void)statusClicked:(id)sender
 {
     (void)sender;
@@ -1411,6 +1386,7 @@ int main(int argc, char **argv)
 #ifdef CLOCKWISE_TESTHOOK
         hook_start();
 #endif
+        mac_watch([NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/Clockwise-freeze.txt"]);
         [NSApp run];
     }
     discord_shutdown();

@@ -1,0 +1,21 @@
+name: An app that hangs (Mac)
+on:
+  workflow_dispatch:
+  push:
+    paths: [src/mac_wait.h, tests/mac_freeze.m, .github/workflows/mac-freeze.yml]
+jobs:
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: clang -O1 -g -Wall -fobjc-arc tests/mac_freeze.m -framework Cocoa -framework QuartzCore -framework ApplicationServices -o mac_freeze
+      - name: Test
+        run: |
+          DB="/Library/Application Support/com.apple.TCC/TCC.db"
+          for f in "$PWD/mac_freeze" /bin/bash; do sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,flags) VALUES('kTCCServiceAccessibility','$f',1,2,4,1,0)" || true; done
+          ./mac_freeze
+      - name: The app itself builds and starts
+        run: |
+          CLOCKWISE_ARCH=$(uname -m) VERSION=4.8 sh build-macos.sh
+          ./Clockwise.app/Contents/MacOS/Clockwise & P=$!; sleep 20; kill -0 $P; ls ~/Library/Logs/Clockwise-freeze.txt 2>/dev/null && head -60 ~/Library/Logs/Clockwise-freeze.txt; kill $P
