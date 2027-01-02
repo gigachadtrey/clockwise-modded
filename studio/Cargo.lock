@@ -287,6 +287,7 @@ dependencies = [
  "eframe",
  "flate2",
  "image",
+ "objc2 0.6.5",
  "rfd",
  "serde_json",
  "winit",

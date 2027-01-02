@@ -31,9 +31,12 @@ jobs:
           python3 fake.py & sleep 2; [ "$(curl -s -m 5 -d state "http://127.0.0.1:8123/call?t=0")" = "{}" ]
           try() { CLOCKWISE_TEST_PICK=$1 CLOCKWISE_URL="http://127.0.0.1:8123/?t=0" ./studio/target/debug/clockwise-studio > pick-$1.log 2>&1 & P=$!; sleep 7
             for i in 1 2 3; do open -a TextEdit; sleep 2; osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $P) to true" || true; sleep 2; done
-            screencapture -x pick-$1.png; cat pick-$1.log; if kill -0 $P 2>/dev/null; then echo "$1: still there"; kill $P; return 0; else wait $P; echo "$1: it died, exit $?"; return 1; fi; }
+            screencapture -x pick-$1.png; cat pick-$1.log; [ $1 != none ] || pgrep -lf "osascript -e on run" || return 1; if kill -0 $P 2>/dev/null; then echo "$1: still there"; kill $P; return 0; else wait $P; echo "$1: it died, exit $?"; return 1; fi; }
           try old || true
           try new
+          pkill osascript || true
+          try none
+          pkill -f "osascript -e on run" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
