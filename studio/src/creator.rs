@@ -149,8 +149,11 @@ fn clipboard() -> Option<RgbaImage> {
     RgbaImage::from_raw(i.width as u32, i.height as u32, i.bytes.into_owned()).map(art::shrink)
 }
 
-fn pick_file(app: &mut App, part: Option<usize>) {
-    let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp"]).pick_file() else { return };
+fn pick_file(app: &mut App, ctx: &egui::Context, part: Option<usize>) {
+    crate::pick::open(app, ctx, "Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp"], move |app, path| picked(app, path, part));
+}
+
+fn picked(app: &mut App, path: &std::path::Path, part: Option<usize>) {
     let ok = std::fs::read(path).ok().and_then(|d| art::decode(&d)).is_some_and(|img| app.creator.take_picture(img, part));
     if !ok {
         app.toast("Could not read that picture.");
@@ -430,7 +433,7 @@ fn parts_step(app: &mut App, ui: &mut Ui) {
         app.toast("The background is already see-through.");
     }
     if let Some(part) = want_file {
-        pick_file(app, part);
+        pick_file(app, ui.ctx(), part);
     }
     if want_paste {
         paste(app);

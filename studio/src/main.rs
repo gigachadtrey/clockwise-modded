@@ -7,6 +7,7 @@ mod creator;
 mod mods;
 mod net;
 mod pages;
+mod pick;
 #[cfg(debug_assertions)]
 mod shots;
 mod theme;
@@ -67,6 +68,7 @@ pub struct App {
     /// the character whose file we asked for, to save it somewhere (and not to edit it)
     pub export: Option<(usize, String)>,
     importing: Option<usize>,
+    pub pick: Option<pick::Pick>,
     #[cfg(debug_assertions)]
     shots: Option<shots::Shots>,
 }
@@ -114,7 +116,7 @@ impl App {
             } else if req.starts_with("get ") {
                 let data = art::unb64(v["data"].as_str().unwrap_or(""));
                 if let Some((_, name)) = self.export.take_if(|(slot, _)| req[4..].parse() == Ok(*slot)) {
-                    self.save_file(&name, &data);
+                    self.save_file(ctx, &name, data);
                     continue;
                 }
                 match art::Creature::open(&data) {
@@ -169,16 +171,19 @@ impl App {
     }
 
     /// a .clockchar file is the character exactly as Clockwise keeps it
-    fn save_file(&mut self, name: &str, data: &[u8]) {
+    fn save_file(&mut self, ctx: &egui::Context, name: &str, data: Vec<u8>) {
         let clean: String = name.chars().filter(|c| !c.is_control() && !"\\/:*?\"<>|".contains(*c)).collect();
         let clean = clean.trim_matches(['.', ' ']);
         let file = format!("{}.clockchar", if clean.is_empty() { "character" } else { clean });
-        let Some(mut path) = rfd::FileDialog::new().add_filter("Clockwise characters", &["clockchar"]).set_file_name(file).save_file() else { return };
-        if path.extension().is_none() {
-            path.set_extension("clockchar");
-        }
-        let done = std::fs::write(&path, data).is_ok();
-        self.toast(if done { format!("{name} is exported.") } else { "Could not write that file.".to_owned() });
+        let name = name.to_owned();
+        pick::save(self, ctx, "Clockwise characters", &["clockchar"], &file, move |app, path| {
+            let mut path = path.to_path_buf();
+            if path.extension().is_none() {
+                path.set_extension("clockchar");
+            }
+            let done = std::fs::write(&path, data).is_ok();
+            app.toast(if done { format!("{name} is exported.") } else { "Could not write that file.".to_owned() });
+        });
     }
 
     pub fn import(&mut self, path: &std::path::Path) {
@@ -389,6 +394,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.answers(&ctx);
+        pick::look(self);
+        #[cfg(debug_assertions)]
+        pick::test(self, &ctx);
         let focused = ctx.input(|i| i.focused);
         if focused && !self.was_focused {
             self.link.send("upfocus");         // coming back to the window looks for a new version
@@ -481,6 +489,7 @@ fn main() -> eframe::Result {
                 delete_armed: None,
                 export: None,
                 importing: None,
+                pick: None,
                 #[cfg(debug_assertions)]
                 shots: shots::Shots::from_env(),
             }))

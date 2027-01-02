@@ -309,9 +309,7 @@ fn gallery(app: &mut App, ui: &mut Ui) {
     heading(ui, "My characters", |ui| {
         ui.label(dim(format!("{} of 8", mine.len())));
         if ui.button("Import").clicked() {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Clockwise characters", &["clockchar"]).pick_file() {
-                app.import(&path);
-            }
+            crate::pick::open(app, ui.ctx(), "Clockwise characters", &["clockchar"], |app, path| app.import(path));
         }
     });
     ui.label(dim("Export makes a .clockchar file you can send to anyone. They open it with Import, or drop it on this window."));

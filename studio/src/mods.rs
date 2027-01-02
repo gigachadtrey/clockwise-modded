@@ -219,9 +219,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
             app.link.send("modfolder");
         }
         if primary(ui, "Add a mod").clicked() {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Clockwise mods", &["zip", "lua"]).pick_file() {
-                import(app, &path);
-            }
+            crate::pick::open(app, ui.ctx(), "Clockwise mods", &["zip", "lua"], import);
         }
     });
     ui.add(egui::Label::new(dim("A mod is a .zip, a folder or a small .lua file that teaches your friends something new. Copy AI prompt gives you a text for ChatGPT, Claude or another AI, so that it can make one for you. Mods can do anything with the pets and nothing with your computer: no files, no internet, no clicking or typing.")).wrap());

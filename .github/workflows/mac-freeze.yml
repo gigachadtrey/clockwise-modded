@@ -2,7 +2,7 @@ name: An app that hangs (Mac)
 on:
   workflow_dispatch:
   push:
-    paths: [src/mac_wait.h, tests/mac_freeze.m, .github/workflows/mac-freeze.yml]
+    paths: [studio/src/pick.rs, src/mac_wait.h, tests/mac_freeze.m, .github/workflows/mac-freeze.yml]
 jobs:
   test:
     runs-on: macos-15-intel
@@ -15,6 +15,21 @@ jobs:
           DB="/Library/Application Support/com.apple.TCC/TCC.db"
           for f in "$PWD/mac_freeze" /bin/bash; do sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,flags) VALUES('kTCCServiceAccessibility','$f',1,2,4,1,0)" || true; done
           ./mac_freeze
+      - name: The file picker of the settings window
+        run: |
+          (cd studio && cargo build -q)
+          printf 'import http.server as h\nclass A(h.BaseHTTPRequestHandler):\n  def do_POST(s):\n    s.rfile.read(int(s.headers.get("Content-Length",0))); s.send_response(200); s.send_header("Content-Length","2"); s.end_headers(); s.wfile.write(b"{}")\n  def log_message(*a): pass\nh.ThreadingHTTPServer(("127.0.0.1",8123),A).serve_forever()\n' > fake.py
+          python3 fake.py & sleep 1
+          try() { CLOCKWISE_TEST_PICK=$1 CLOCKWISE_URL="http://127.0.0.1:8123/?t=0" ./studio/target/debug/clockwise-studio > pick-$1.log 2>&1 & P=$!; sleep 7
+            for i in 1 2 3; do open -a TextEdit; sleep 2; osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $P) to true" || true; sleep 2; done
+            screencapture -x pick-$1.png; cat pick-$1.log; if kill -0 $P 2>/dev/null; then echo "$1: still there"; kill $P; return 0; else echo "$1: it died"; return 1; fi; }
+          try old || true
+          try new
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-shots-mac-pick
+          path: pick-*.png
       - name: The app itself builds and starts
         run: |
           CLOCKWISE_ARCH=$(uname -m) VERSION=4.8 sh build-macos.sh
